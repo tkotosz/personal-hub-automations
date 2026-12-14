@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Application\StartScheduled;
 
 use App\Application\StartScheduled\Component\StartDue;
-use App\Application\StartScheduled\Data\Started;
 use App\Application\StartScheduled\Data\ScheduleRound;
+use App\Application\StartScheduled\Data\Started;
 use Turnout\Pipeline\BrokenPipe;
 use Turnout\Pipeline\Pipeline;
 

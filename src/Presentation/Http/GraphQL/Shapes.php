@@ -78,7 +78,11 @@ final readonly class Shapes
                 'service' => $tool->service,
                 'description' => $tool->description,
                 'inputs' => array_map(
-                    static fn (ToolInput $input): array => ['name' => $input->name, 'type' => $input->type, 'required' => $input->required],
+                    static fn (ToolInput $input): array => [
+                        'name' => $input->name,
+                        'type' => $input->type,
+                        'required' => $input->required,
+                    ],
                     $tool->inputs,
                 ),
                 'writes' => $tool->writes,
@@ -111,7 +115,11 @@ final readonly class Shapes
     public static function problems(InvalidRule $invalid, array $under, string $code): array
     {
         return array_map(
-            static fn (RuleProblem $problem): array => self::error([...$under, ...$problem->path], $code, $problem->message),
+            static fn (RuleProblem $problem): array => self::error(
+                [...$under, ...$problem->path],
+                $code,
+                $problem->message,
+            ),
             $invalid->problems,
         );
     }

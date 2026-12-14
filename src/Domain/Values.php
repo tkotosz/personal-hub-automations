@@ -69,7 +69,9 @@ final readonly class Values
 
         return preg_replace_callback(
             self::REFERENCE,
-            fn (array $reference): string => self::text($this->at(is_string($reference[1] ?? null) ? $reference[1] : '')),
+            fn (array $reference): string => self::text(
+                $this->at(is_string($reference[1] ?? null) ? $reference[1] : ''),
+            ),
             $value,
         );
     }
@@ -171,7 +173,10 @@ final readonly class Values
     /** A time written as ISO 8601 (`2026-12-15T06:30:00Z`), or null. */
     public static function time(mixed $value): ?DateTimeImmutable
     {
-        if (!is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/', $value) !== 1) {
+        if (
+            !is_string($value)
+            || preg_match('/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/', $value) !== 1
+        ) {
             return null;
         }
         try {

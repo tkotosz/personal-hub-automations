@@ -16,7 +16,7 @@ use DateTimeImmutable;
 /** The runs in memory: for the application tests. Kept as copies, as a database would. */
 final class InMemoryRuns implements Runs, ListedRuns
 {
-    /** @var array<string, Run> by id, in the order started */
+    /** @var array<string, Run> by id */
     private array $runs = [];
 
     public function start(Run $run): bool
@@ -47,8 +47,13 @@ final class InMemoryRuns implements Runs, ListedRuns
     {
         $old = Duration::days(Run::MAX_DAYS)->before($now);
 
-        return array_slice($this->matching(static fn (Run $run): bool => $run->status === RunStatus::Running
-            || ($run->status === RunStatus::Waiting && (($run->resumeAt !== null && $run->resumeAt <= $now) || $run->startedAt <= $old))), 0, max(1, $limit));
+        return array_slice(
+            $this->matching(static fn (Run $run): bool => $run->status === RunStatus::Running
+                || ($run->status === RunStatus::Waiting
+                    && (($run->resumeAt !== null && $run->resumeAt <= $now) || $run->startedAt <= $old))),
+            0,
+            max(1, $limit),
+        );
     }
 
     public function waitingFor(string $type): array
@@ -59,7 +64,9 @@ final class InMemoryRuns implements Runs, ListedRuns
 
     public function startedSince(string $ruleId, DateTimeImmutable $since): int
     {
-        return count($this->matching(static fn (Run $run): bool => $run->ruleId === $ruleId && $run->startedAt >= $since));
+        return count($this->matching(
+            static fn (Run $run): bool => $run->ruleId === $ruleId && $run->startedAt >= $since,
+        ));
     }
 
     public function unfinished(string $ruleId): array
@@ -69,7 +76,10 @@ final class InMemoryRuns implements Runs, ListedRuns
 
     public function purge(DateTimeImmutable $before): int
     {
-        $old = array_filter($this->runs, static fn (Run $run): bool => $run->finishedAt !== null && $run->finishedAt < $before);
+        $old = array_filter(
+            $this->runs,
+            static fn (Run $run): bool => $run->finishedAt !== null && $run->finishedAt < $before,
+        );
         $this->runs = array_diff_key($this->runs, $old);
 
         return count($old);
@@ -77,8 +87,10 @@ final class InMemoryRuns implements Runs, ListedRuns
 
     public function page(?string $ruleId, ?RunStatus $status, int $first, int $offset): RunPage
     {
-        $runs = array_reverse($this->matching(static fn (Run $run): bool => ($ruleId === null || $run->ruleId === $ruleId)
-            && ($status === null || $run->status === $status)));
+        $runs = array_reverse($this->matching(
+            static fn (Run $run): bool => ($ruleId === null || $run->ruleId === $ruleId)
+                && ($status === null || $run->status === $status),
+        ));
 
         return new RunPage(array_slice($runs, $offset, $first), count($runs) > $offset + $first, count($runs));
     }
@@ -89,6 +101,9 @@ final class InMemoryRuns implements Runs, ListedRuns
      */
     private function matching(callable $keep): array
     {
-        return array_values(array_map(static fn (Run $run): Run => clone $run, array_filter($this->runs, $keep)));
+        $runs = array_values(array_map(static fn (Run $run): Run => clone $run, array_filter($this->runs, $keep)));
+        usort($runs, static fn (Run $a, Run $b): int => [$a->startedAt, $a->id] <=> [$b->startedAt, $b->id]);
+
+        return $runs;
     }
 }

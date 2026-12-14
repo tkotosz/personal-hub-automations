@@ -112,14 +112,14 @@ final class FileCatalog implements Catalog
     /** @return array<string, array{admin: string, publishes: list<string>}> */
     private function services(string $file): array
     {
+        $missing = "The catalog cannot be read: $file is missing (does personal-hub's bin/compose-schema write it?)";
+        if (!is_file($file)) {
+            throw new RuntimeException($missing);
+        }
         try {
             $text = file_get_contents($file);
         } catch (FilesystemException $exception) {
-            throw new RuntimeException(
-                "The catalog cannot be read: $file is missing (does personal-hub's bin/compose-schema write it?)",
-                0,
-                $exception,
-            );
+            throw new RuntimeException($missing, 0, $exception);
         }
         try {
             $list = json_decode($text, true, 32, JSON_THROW_ON_ERROR);
@@ -134,7 +134,10 @@ final class FileCatalog implements Catalog
             $publishes = is_string($service['publishes'] ?? null) ? explode(',', $service['publishes']) : [];
             $services[$service['name']] = [
                 'admin' => $service['admin'],
-                'publishes' => array_values(array_filter(array_map(trim(...), $publishes), static fn (string $p): bool => $p !== '')),
+                'publishes' => array_values(array_filter(
+                    array_map(trim(...), $publishes),
+                    static fn (string $p): bool => $p !== '',
+                )),
             ];
         }
 
@@ -178,21 +181,28 @@ final class FileCatalog implements Catalog
     private static function stamp(string $file): string
     {
         try {
-            return $file . ':' . filemtime($file);
+            return $file . ':' . (is_file($file) ? filemtime($file) : '-');
         } catch (FilesystemException) {
             return $file . ':-';
         }
     }
 
     /** @param array<string, string> $arguments the `@mcpTool` directive's */
-    private static function toolOf(string $service, string $operationName, OperationDefinitionNode $definition, array $arguments): Tool
-    {
+    private static function toolOf(
+        string $service,
+        string $operationName,
+        OperationDefinitionNode $definition,
+        array $arguments,
+    ): Tool {
         $operation = $definition->cloneDeep();
         $operation->directives = new NodeList([]);
         $writes = $definition->operation === 'mutation';
         $deletes = false;
         foreach ($definition->selectionSet->selections as $selection) {
-            if ($selection instanceof FieldNode && preg_match('/^(delete|revoke|purge)/', $selection->name->value) === 1) {
+            if (
+                $selection instanceof FieldNode
+                && preg_match('/^(delete|revoke|purge)/', $selection->name->value) === 1
+            ) {
                 $deletes = true;
             }
         }

@@ -45,7 +45,11 @@ final readonly class HttpServices implements Services
             $status = $response->getStatusCode();
             $body = $response->getContent(false);
         } catch (ExceptionInterface $exception) {
-            throw new RuntimeException("$tool->service could not be reached: " . $exception->getMessage(), 0, $exception);
+            throw new RuntimeException(
+                "$tool->service could not be reached: " . $exception->getMessage(),
+                0,
+                $exception,
+            );
         }
         try {
             $answer = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
@@ -55,7 +59,10 @@ final readonly class HttpServices implements Services
         $errors = is_array($answer) ? ($answer['errors'] ?? null) : null;
         if (is_array($errors) && $errors !== []) {
             $first = is_array($errors[0] ?? null) ? $errors[0] : [];
-            throw new RuntimeException("$tool->service answered an error: " . (is_string($first['message'] ?? null) ? $first['message'] : 'unknown'));
+            throw new RuntimeException(
+                "$tool->service answered an error: "
+                . (is_string($first['message'] ?? null) ? $first['message'] : 'unknown'),
+            );
         }
         $data = is_array($answer) ? ($answer['data'] ?? null) : null;
         if ($status !== 200 || !is_array($data)) {

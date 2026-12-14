@@ -33,11 +33,11 @@ use Behat\Step\When;
 use RuntimeException;
 use Safe\DateTimeImmutable;
 use Symfony\Component\Yaml\Yaml;
-
-use function Safe\file_get_contents;
 use Turnout\Pipeline\BrokenPipe;
 use Turnout\Pipelines;
 use Webmozart\Assert\Assert;
+
+use function Safe\file_get_contents;
 
 /**
  * Steps every feature uses: the catalog and the services as a scenario sets them, rules written
@@ -106,14 +106,20 @@ final class AutomationsContext implements Context
     #[Given('the owner has the rule :name:')]
     public function theOwnerHasTheRule(string $name, PyStringNode $document): void
     {
-        $rule = $this->pipelines->run(SaveRule::class, new RuleInput(null, $name, Yaml::parse($document->getRaw()), null));
+        $rule = $this->pipelines->run(
+            SaveRule::class,
+            new RuleInput(null, $name, Yaml::parse($document->getRaw()), null),
+        );
         Assert::isInstanceOf($rule, Rule::class, 'the rule is kept: ' . print_r($rule, true));
     }
 
     #[Given('the owner has the rule :name, not notifying failures:')]
     public function theOwnerHasTheRuleNotNotifying(string $name, PyStringNode $document): void
     {
-        $rule = $this->pipelines->run(SaveRule::class, new RuleInput(null, $name, Yaml::parse($document->getRaw()), false));
+        $rule = $this->pipelines->run(
+            SaveRule::class,
+            new RuleInput(null, $name, Yaml::parse($document->getRaw()), false),
+        );
         Assert::isInstanceOf($rule, Rule::class);
     }
 
@@ -232,7 +238,10 @@ final class AutomationsContext implements Context
     #[Then('the owner is notified :title: :text')]
     public function theOwnerIsNotifiedWithText(string $title, string $text): void
     {
-        $found = array_filter($this->announcements->notifications, static fn (Notification $n): bool => $n->title === $title);
+        $found = array_filter(
+            $this->announcements->notifications,
+            static fn (Notification $n): bool => $n->title === $title,
+        );
         Assert::notEmpty($found, "the owner was notified $title");
         Assert::same(array_values($found)[0]->text, $text);
     }
@@ -240,7 +249,10 @@ final class AutomationsContext implements Context
     #[Then('the notification :title links to :link')]
     public function theNotificationLinksTo(string $title, string $link): void
     {
-        $found = array_values(array_filter($this->announcements->notifications, static fn (Notification $n): bool => $n->title === $title));
+        $found = array_values(array_filter(
+            $this->announcements->notifications,
+            static fn (Notification $n): bool => $n->title === $title,
+        ));
         Assert::notEmpty($found);
         Assert::same($found[0]->link, $link);
     }
@@ -280,7 +292,11 @@ final class AutomationsContext implements Context
     public function theRunIs(string $status): void
     {
         $run = $this->lastRun();
-        Assert::same(strtolower(str_replace('_', ' ', $run->status->value)), strtolower($status), 'run: ' . print_r($run, true));
+        Assert::same(
+            strtolower(str_replace('_', ' ', $run->status->value)),
+            strtolower($status),
+            'run: ' . print_r($run, true),
+        );
     }
 
     #[Then('the run failed: :error')]
@@ -359,10 +375,12 @@ final class AutomationsContext implements Context
     /** A round of the worker: the scheduled rules due started, the runs with something to do taken up. */
     private function round(): void
     {
-        foreach ([
+        foreach (
+            [
             $this->pipelines->run(StartScheduled::class, new ScheduleRound()),
             $this->pipelines->run(AdvanceRuns::class, new AdvanceRound(100)),
-        ] as $result) {
+            ] as $result
+        ) {
             if ($result instanceof BrokenPipe) {
                 throw $result->exception;
             }

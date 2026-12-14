@@ -17,14 +17,15 @@ use PDOException;
 use RuntimeException;
 
 use function Safe\json_decode;
-use function Safe\preg_match;
 use function Safe\json_encode;
+use function Safe\preg_match;
 
 /** The runs in the service's PostgreSQL database (`migrations/001-automations.sql`). */
 final readonly class PostgresRuns implements Runs, ListedRuns
 {
     private const string TIME = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
-    private const string COLUMNS = 'id, rule_id, rule_name, start_key, trigger, status, steps, next_step, waiting_for, error, '
+    private const string COLUMNS = 'id, rule_id, rule_name, start_key, trigger, status, steps, next_step, '
+        . 'waiting_for, error, '
         . "to_char(resume_at AT TIME ZONE 'UTC', " . self::TIME . ') AS resume_at, '
         . "to_char(started_at AT TIME ZONE 'UTC', " . self::TIME . ') AS started_at, '
         . "to_char(finished_at AT TIME ZONE 'UTC', " . self::TIME . ') AS finished_at';
@@ -40,7 +41,7 @@ final readonly class PostgresRuns implements Runs, ListedRuns
             $insert = $this->pdo->prepare(
                 'INSERT INTO runs (id, rule_id, rule_name, start_key, trigger, status, steps, next_step, waiting_for,'
                 . ' wait_types, resume_at, started_at, finished_at, error) VALUES (:id, :rule, :name, :key,'
-                . ' CAST(:trigger AS jsonb), :status, CAST(:steps AS jsonb), :next, CAST(:waiting AS jsonb),'
+                . ' CAST(:trigger AS json), :status, CAST(:steps AS json), :next, CAST(:waiting AS json),'
                 . ' CAST(:types AS text[]), :resume, :started, :finished, :error)'
                 . ' ON CONFLICT (rule_id, start_key) WHERE start_key IS NOT NULL DO NOTHING',
             );
@@ -63,8 +64,8 @@ final readonly class PostgresRuns implements Runs, ListedRuns
     {
         try {
             $this->pdo->prepare(
-                'UPDATE runs SET status = :status, steps = CAST(:steps AS jsonb), next_step = :next,'
-                . ' waiting_for = CAST(:waiting AS jsonb), wait_types = CAST(:types AS text[]), resume_at = :resume,'
+                'UPDATE runs SET status = :status, steps = CAST(:steps AS json), next_step = :next,'
+                . ' waiting_for = CAST(:waiting AS json), wait_types = CAST(:types AS text[]), resume_at = :resume,'
                 . ' finished_at = :finished, error = :error WHERE id = :id',
             )->execute($this->values($run));
         } catch (PDOException $exception) {
@@ -94,7 +95,8 @@ final readonly class PostgresRuns implements Runs, ListedRuns
     public function waitingFor(string $type): array
     {
         return $this->select(
-            'SELECT ' . self::COLUMNS . " FROM runs WHERE status = 'WAITING' AND :type = ANY(wait_types) ORDER BY started_at, id",
+            'SELECT ' . self::COLUMNS . " FROM runs WHERE status = 'WAITING' AND :type = ANY(wait_types)"
+            . ' ORDER BY started_at, id',
             ['type' => $type],
         );
     }
@@ -114,7 +116,8 @@ final readonly class PostgresRuns implements Runs, ListedRuns
     public function unfinished(string $ruleId): array
     {
         return $this->select(
-            'SELECT ' . self::COLUMNS . ' FROM runs WHERE rule_id = :rule AND ' . self::UNFINISHED . ' ORDER BY started_at, id',
+            'SELECT ' . self::COLUMNS . ' FROM runs WHERE rule_id = :rule AND ' . self::UNFINISHED
+            . ' ORDER BY started_at, id',
             ['rule' => $ruleId],
         );
     }

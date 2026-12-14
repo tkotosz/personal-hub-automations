@@ -42,14 +42,21 @@ final class InMemoryRules implements Rules, ListedRules
     {
         return array_values(array_map(
             static fn (Rule $rule): Rule => clone $rule,
-            array_filter($this->rules, static fn (Rule $rule): bool => $rule->enabled && $rule->document->trigger->kind === $kind),
+            array_filter(
+                $this->rules,
+                static fn (Rule $rule): bool => $rule->enabled && $rule->document->trigger->kind === $kind,
+            ),
         ));
     }
 
     public function page(int $first, int $offset): RulePage
     {
         $rules = array_values($this->rules);
-        usort($rules, static fn (Rule $a, Rule $b): int => [mb_strtolower($a->name), $a->id] <=> [mb_strtolower($b->name), $b->id]);
+        usort(
+            $rules,
+            static fn (Rule $a, Rule $b): int => [mb_strtolower($a->name), $a->id]
+                <=> [mb_strtolower($b->name), $b->id],
+        );
 
         return new RulePage(
             array_map(static fn (Rule $rule): Rule => clone $rule, array_slice($rules, $offset, $first)),

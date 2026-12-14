@@ -17,8 +17,8 @@ use PDOException;
 use RuntimeException;
 
 use function Safe\json_decode;
-use function Safe\preg_match;
 use function Safe\json_encode;
+use function Safe\preg_match;
 
 /** The rules in the service's PostgreSQL database (`migrations/001-automations.sql`). */
 final readonly class PostgresRules implements Rules, ListedRules
@@ -34,8 +34,9 @@ final readonly class PostgresRules implements Rules, ListedRules
     public function add(Rule $rule): void
     {
         $this->write(
-            'INSERT INTO rules (id, name, document, enabled, paused_reason, notify_on_failure, trigger_kind, created_at, updated_at)'
-            . ' VALUES (:id, :name, CAST(:document AS jsonb), :enabled, :paused, :notify, :kind, :created, :updated)',
+            'INSERT INTO rules (id, name, document, enabled, paused_reason, notify_on_failure, trigger_kind,'
+            . ' created_at, updated_at)'
+            . ' VALUES (:id, :name, CAST(:document AS json), :enabled, :paused, :notify, :kind, :created, :updated)',
             $rule,
         );
     }
@@ -43,8 +44,9 @@ final readonly class PostgresRules implements Rules, ListedRules
     public function save(Rule $rule): void
     {
         $this->write(
-            'UPDATE rules SET name = :name, document = CAST(:document AS jsonb), enabled = :enabled, paused_reason = :paused,'
-            . ' notify_on_failure = :notify, trigger_kind = :kind, updated_at = :updated WHERE id = :id AND created_at = :created',
+            'UPDATE rules SET name = :name, document = CAST(:document AS json), enabled = :enabled,'
+            . ' paused_reason = :paused, notify_on_failure = :notify, trigger_kind = :kind, updated_at = :updated'
+            . ' WHERE id = :id AND created_at = :created',
             $rule,
         );
     }
@@ -79,7 +81,8 @@ final readonly class PostgresRules implements Rules, ListedRules
     public function page(int $first, int $offset): RulePage
     {
         $rules = $this->select(
-            'SELECT ' . self::COLUMNS . ' FROM rules ORDER BY lower(name), id LIMIT ' . ($first + 1) . ' OFFSET ' . $offset,
+            'SELECT ' . self::COLUMNS . ' FROM rules ORDER BY lower(name), id'
+            . ' LIMIT ' . ($first + 1) . ' OFFSET ' . $offset,
             [],
         );
         try {
@@ -147,8 +150,10 @@ final readonly class PostgresRules implements Rules, ListedRules
             $row['enabled'] === true,
             is_string($row['paused_reason'] ?? null) ? $row['paused_reason'] : null,
             $row['notify_on_failure'] === true,
-            RunRecords::optionalTime($row['created_at'] ?? null) ?? throw new RuntimeException('A stored rule has no time'),
-            RunRecords::optionalTime($row['updated_at'] ?? null) ?? throw new RuntimeException('A stored rule has no time'),
+            RunRecords::optionalTime($row['created_at'] ?? null)
+                ?? throw new RuntimeException('A stored rule has no time'),
+            RunRecords::optionalTime($row['updated_at'] ?? null)
+                ?? throw new RuntimeException('A stored rule has no time'),
         );
     }
 }

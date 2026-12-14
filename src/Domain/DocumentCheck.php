@@ -76,7 +76,9 @@ final class DocumentCheck
         }
         $steps = array_values(array_filter($steps, static fn (?Step $step): bool => $step !== null));
         if ($this->problems !== [] || $trigger === null || $steps === []) {
-            return new InvalidRule($this->problems !== [] ? $this->problems : [new RuleProblem([], 'The rule has no steps.')]);
+            return new InvalidRule(
+                $this->problems !== [] ? $this->problems : [new RuleProblem([], 'The rule has no steps.')],
+            );
         }
 
         return new Document($raw, $trigger, $steps);
@@ -109,7 +111,9 @@ final class DocumentCheck
 
     private function scheduleTrigger(mixed $raw): ?Trigger
     {
-        $schedule = is_array($raw) && count($raw) === 2 ? Schedule::from($raw['every'] ?? null, $raw['at'] ?? null) : null;
+        $schedule = is_array($raw) && count($raw) === 2
+            ? Schedule::from($raw['every'] ?? null, $raw['at'] ?? null)
+            : null;
         if ($schedule === null) {
             return $this->problem(
                 ['trigger', 'schedule'],
@@ -152,7 +156,10 @@ final class DocumentCheck
         $this->unknownKeys($raw, ['id', 'if', $kind, ...self::STEP_KEYS[$kind]], $path);
         $id = $raw['id'] ?? 'step' . ($index + 1);
         if (!$this->isName($id) || in_array($id, $this->earlier, true)) {
-            $this->problem([...$path, 'id'], 'A step id is letters, digits and _, starting with a letter, and unique in the rule.');
+            $this->problem(
+                [...$path, 'id'],
+                'A step id is letters, digits and _, starting with a letter, and unique in the rule.',
+            );
             $id = 'step' . ($index + 1);
         }
         /** @var string $id */
@@ -232,11 +239,17 @@ final class DocumentCheck
         $list = is_array($list) && !array_is_list($list) ? [$list] : $list;
         $timeout = Duration::from($raw['timeout'] ?? '1d');
         if ($timeout === null || $timeout->seconds > Run::MAX_DAYS * 86400) {
-            $this->problem([...$path, 'timeout'], 'timeout is a duration up to ' . Run::MAX_DAYS . 'd (30s, 15m, 2h, 2d).');
+            $this->problem(
+                [...$path, 'timeout'],
+                'timeout is a duration up to ' . Run::MAX_DAYS . 'd (30s, 15m, 2h, 2d).',
+            );
         }
         $events = [];
         if (!is_array($list) || $list === []) {
-            return $this->problem([...$path, 'wait'], 'wait is an event to wait for ({ event, match }), or a list of them.');
+            return $this->problem(
+                [...$path, 'wait'],
+                'wait is an event to wait for ({ event, match }), or a list of them.',
+            );
         }
         foreach ($list as $index => $one) {
             $at = [...$path, 'wait', (string) $index];
@@ -264,7 +277,10 @@ final class DocumentCheck
     {
         $duration = Duration::from($raw);
         if ($duration === null || $duration->seconds > Run::MAX_DAYS * 86400) {
-            return $this->problem([...$path, 'delay'], 'delay is a duration up to ' . Run::MAX_DAYS . 'd (30s, 15m, 2h, 2d).');
+            return $this->problem(
+                [...$path, 'delay'],
+                'delay is a duration up to ' . Run::MAX_DAYS . 'd (30s, 15m, 2h, 2d).',
+            );
         }
 
         return new DelayStep($id, $if, $duration);
@@ -277,7 +293,10 @@ final class DocumentCheck
     private function notify(string $id, array $if, mixed $raw, array $path): ?NotifyStep
     {
         if (!is_array($raw) || !is_string($raw['title'] ?? null) || trim($raw['title']) === '') {
-            return $this->problem($path, 'notify has a title, and may have text, link (an admin path, /videos) and urgency.');
+            return $this->problem(
+                $path,
+                'notify has a title, and may have text, link (an admin path, /videos) and urgency.',
+            );
         }
         $this->unknownKeys($raw, ['title', 'text', 'link', 'urgency'], $path);
         $text = $raw['text'] ?? null;
@@ -340,7 +359,10 @@ final class DocumentCheck
             if ($operator === Operator::Exists && !is_bool($operand)) {
                 $this->problem([...$at, $operator->value], 'exists takes true or false.');
             }
-            if (in_array($operator, [Operator::Within, Operator::OlderThan], true) && Duration::from($operand) === null) {
+            if (
+                in_array($operator, [Operator::Within, Operator::OlderThan], true)
+                && Duration::from($operand) === null
+            ) {
                 $this->problem([...$at, $operator->value], "$operator->value takes a duration (48h, 2d).");
             }
             $conditions[] = new Condition($one['value'], $operator, $operand);
@@ -422,7 +444,10 @@ final class DocumentCheck
     {
         foreach (array_keys($raw) as $key) {
             if (!in_array($key, $known, true)) {
-                $this->problem([...$path, (string) $key], "Unknown key $key here (expected: " . implode(', ', $known) . ').');
+                $this->problem(
+                    [...$path, (string) $key],
+                    "Unknown key $key here (expected: " . implode(', ', $known) . ').',
+                );
             }
         }
     }

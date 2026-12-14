@@ -53,7 +53,21 @@ final class Run
      */
     public static function start(string $id, Rule $rule, ?string $startKey, array $trigger, DateTimeImmutable $at): self
     {
-        return new self($id, $rule->id, $rule->name, $startKey, $trigger, RunStatus::Running, [], 0, [], null, $at, null, null);
+        return new self(
+            $id,
+            $rule->id,
+            $rule->name,
+            $startKey,
+            $trigger,
+            RunStatus::Running,
+            [],
+            0,
+            [],
+            null,
+            $at,
+            null,
+            null,
+        );
     }
 
     /** What its steps can refer to: the trigger, the run, the results so far. */

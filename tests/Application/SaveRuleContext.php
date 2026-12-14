@@ -77,7 +77,10 @@ final class SaveRuleContext implements Context
         $refused = $this->lastResult->value;
         Assert::isInstanceOf($refused, InvalidRule::class);
         $found = array_map(
-            static fn (RuleProblem $problem): array => ['path' => implode('.', $problem->path), 'message' => $problem->message],
+            static fn (RuleProblem $problem): array => [
+                'path' => implode('.', $problem->path),
+                'message' => $problem->message,
+            ],
             $refused->problems,
         );
         Assert::same($found, $problems->getColumnsHash(), print_r($found, true));

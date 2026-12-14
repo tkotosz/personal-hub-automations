@@ -70,7 +70,10 @@ final class AdminSubgraph
                 'AutomationRun.rule' => fn (mixed $run): ?array => $this->rule(
                     is_array($run) && is_string($run['ruleId'] ?? null) ? $run['ruleId'] : '',
                 ),
-                'Mutation.createAutomationRule' => fn (mixed $r, array $a): array => $this->save(null, Arguments::input($a)),
+                'Mutation.createAutomationRule' => fn (mixed $r, array $a): array => $this->save(
+                    null,
+                    Arguments::input($a),
+                ),
                 'Mutation.updateAutomationRule' => fn (mixed $r, array $a): array => $this->save(
                     Arguments::string(Arguments::input($a), 'id') ?? '',
                     Arguments::input($a),
@@ -84,7 +87,9 @@ final class AdminSubgraph
                 'Mutation.deleteAutomationRule' => fn (mixed $r, array $a): array => $this->rulePayload(
                     $this->pipelines->run(DeleteRule::class, new RuleToDelete(Arguments::id($a))),
                 ),
-                'Mutation.runAutomationRule' => fn (mixed $r, array $a): array => $this->runByHand(Arguments::input($a)),
+                'Mutation.runAutomationRule' => fn (mixed $r, array $a): array => $this->runByHand(
+                    Arguments::input($a),
+                ),
             ],
             references: [
                 'AutomationRule' => fn (array $representation): ?array => $this->rule(Arguments::id($representation)),
@@ -116,7 +121,8 @@ final class AdminSubgraph
         return match (true) {
             $rule instanceof Rule => Shapes::rule($rule),
             $rule instanceof RuleNotFound => null,
-            $rule instanceof BrokenPipe => throw new RuntimeException('The rule could not be read', 0, $rule->exception),
+            $rule instanceof BrokenPipe
+                => throw new RuntimeException('The rule could not be read', 0, $rule->exception),
         };
     }
 
@@ -183,7 +189,9 @@ final class AdminSubgraph
     {
         $inputs = $input['inputs'] ?? [];
         if (!is_array($inputs) || ($inputs !== [] && array_is_list($inputs))) {
-            return ['run' => null, 'userErrors' => [Shapes::error(['input', 'inputs'], 'INVALID_INPUTS', 'inputs is a map of names to values.')]];
+            return ['run' => null, 'userErrors' => [
+                Shapes::error(['input', 'inputs'], 'INVALID_INPUTS', 'inputs is a map of names to values.'),
+            ]];
         }
         $named = [];
         foreach ($inputs as $key => $value) {
@@ -194,8 +202,10 @@ final class AdminSubgraph
         return match (true) {
             $run instanceof Run => ['run' => Shapes::run($run), 'userErrors' => []],
             $run instanceof RuleNotFound => ['run' => null, 'userErrors' => [Shapes::notFound()]],
-            $run instanceof InvalidRule => ['run' => null, 'userErrors' => Shapes::problems($run, ['input'], 'MISSING_INPUT')],
-            $run instanceof RuleNotStarted => ['run' => null, 'userErrors' => [Shapes::error(['input', 'id'], 'PAUSED', $run->reason)]],
+            $run instanceof InvalidRule
+                => ['run' => null, 'userErrors' => Shapes::problems($run, ['input'], 'MISSING_INPUT')],
+            $run instanceof RuleNotStarted
+                => ['run' => null, 'userErrors' => [Shapes::error(['input', 'id'], 'PAUSED', $run->reason)]],
             $run instanceof BrokenPipe => throw new RuntimeException('The rule could not be run', 0, $run->exception),
         };
     }
@@ -206,8 +216,10 @@ final class AdminSubgraph
         return match (true) {
             $rule instanceof Rule => ['rule' => Shapes::rule($rule), 'userErrors' => []],
             $rule instanceof RuleNotFound => ['rule' => null, 'userErrors' => [Shapes::notFound()]],
-            $rule instanceof InvalidRule => ['rule' => null, 'userErrors' => Shapes::problems($rule, ['input'], 'INVALID_RULE')],
-            $rule instanceof BrokenPipe => throw new RuntimeException('The rule could not be saved', 0, $rule->exception),
+            $rule instanceof InvalidRule
+                => ['rule' => null, 'userErrors' => Shapes::problems($rule, ['input'], 'INVALID_RULE')],
+            $rule instanceof BrokenPipe
+                => throw new RuntimeException('The rule could not be saved', 0, $rule->exception),
         };
     }
 }

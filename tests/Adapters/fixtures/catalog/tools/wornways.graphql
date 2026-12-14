@@ -1,0 +1,25 @@
+# made up for the tests
+mutation WornwaysRender($preset: String, $activityIds: [ID!], $first: Int = 3)
+@mcpTool(name: "wornways_render", description: "Renders. Plays at {ADMIN_URL}/videos?video=<id>.") {
+  renderVideo(input: { preset: $preset, activityIds: $activityIds }) {
+    render { id }
+    userErrors { path code message }
+  }
+}
+
+mutation WornwaysDeleteVideo($id: ID!)
+@mcpTool(name: "wornways_delete_video", description: "Deletes a video.") {
+  deleteVideo(id: $id) { video { id } userErrors { path code message } }
+}
+
+mutation WornwaysShare($id: ID!)
+@mcpTool(name: "wornways_share", description: "Makes it public.", confirm: "always") {
+  shareVideo(id: $id) { url }
+}
+
+query WornwaysStatus($id: ID!)
+@mcpTool(name: "wornways_render_status", description: "How a render goes.") {
+  render(id: $id) { id state }
+}
+
+query NotATool { videos { totalCount } }

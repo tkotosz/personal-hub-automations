@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Application\Shared;
 
 use App\Domain\Announcements;
-use App\Domain\Catalog;
 use App\Domain\CallStep;
+use App\Domain\Catalog;
 use App\Domain\CheckStep;
 use App\Domain\DelayStep;
 use App\Domain\Duration;
@@ -190,14 +190,34 @@ final readonly class RunSteps
             $step->urgency,
         );
         $this->announcements->notify($notification);
-        $run->keep(new StepRecord($step->id, 'notify', StepStatus::Done, $notification->data(), null, null, 1, $now, $now));
+        $run->keep(new StepRecord(
+            $step->id,
+            'notify',
+            StepStatus::Done,
+            $notification->data(),
+            null,
+            null,
+            1,
+            $now,
+            $now,
+        ));
         $run->moveOn();
     }
 
     private function delay(Run $run, DelayStep $step, DateTimeImmutable $now): void
     {
         $until = $step->duration->after($now);
-        $run->keep(new StepRecord($step->id, 'delay', StepStatus::Waiting, ['until' => $until->format(DATE_ATOM)], null, null, 1, $now, null));
+        $run->keep(new StepRecord(
+            $step->id,
+            'delay',
+            StepStatus::Waiting,
+            ['until' => $until->format(DATE_ATOM)],
+            null,
+            null,
+            1,
+            $now,
+            null,
+        ));
         $run->wait([], $until);
     }
 
@@ -231,11 +251,22 @@ final readonly class RunSteps
         $tool = $this->catalog->tool($step->tool);
         $problem = match (true) {
             $tool === null => "No service offers the tool {$step->tool} any more.",
-            $tool->destructive && !$step->allowDestructive => "{$step->tool} is destructive and the step does not allow it.",
+            $tool->destructive && !$step->allowDestructive
+                => "{$step->tool} is destructive and the step does not allow it.",
             default => null,
         };
         if ($tool === null || $problem !== null) {
-            $run->keep(new StepRecord($step->id, 'call', StepStatus::Failed, $inputs, null, $problem, $attempts, $started, $now));
+            $run->keep(new StepRecord(
+                $step->id,
+                'call',
+                StepStatus::Failed,
+                $inputs,
+                null,
+                $problem,
+                $attempts,
+                $started,
+                $now,
+            ));
             $this->end($run, $rule, RunStatus::Failed, $now, "Step $step->id: $problem");
 
             return;
@@ -246,12 +277,32 @@ final readonly class RunSteps
             $pause = self::RETRY_PAUSES[$attempts - 1] ?? null;
             $error = $exception->getMessage();
             if ($pause === null) {
-                $run->keep(new StepRecord($step->id, 'call', StepStatus::Failed, $inputs, null, $error, $attempts, $started, $now));
+                $run->keep(new StepRecord(
+                    $step->id,
+                    'call',
+                    StepStatus::Failed,
+                    $inputs,
+                    null,
+                    $error,
+                    $attempts,
+                    $started,
+                    $now,
+                ));
                 $this->end($run, $rule, RunStatus::Failed, $now, "Step $step->id failed $attempts times: $error");
 
                 return;
             }
-            $run->keep(new StepRecord($step->id, 'call', StepStatus::Waiting, $inputs, null, $error, $attempts, $started, null));
+            $run->keep(new StepRecord(
+                $step->id,
+                'call',
+                StepStatus::Waiting,
+                $inputs,
+                null,
+                $error,
+                $attempts,
+                $started,
+                null,
+            ));
             $run->wait([], Duration::seconds($pause)->after($now));
 
             return;
@@ -261,13 +312,36 @@ final readonly class RunSteps
             static fn (array $error): bool => !in_array($error['code'], $step->acceptErrors, true),
         ));
         if ($refused !== []) {
-            $error = implode('; ', array_map(static fn (array $e): string => "{$e['code']}: {$e['message']}", $refused));
-            $run->keep(new StepRecord($step->id, 'call', StepStatus::Failed, $inputs, $answer->data, $error, $attempts, $started, $now));
+            $error = implode('; ', array_map(
+                static fn (array $e): string => "{$e['code']}: {$e['message']}",
+                $refused,
+            ));
+            $run->keep(new StepRecord(
+                $step->id,
+                'call',
+                StepStatus::Failed,
+                $inputs,
+                $answer->data,
+                $error,
+                $attempts,
+                $started,
+                $now,
+            ));
             $this->end($run, $rule, RunStatus::Failed, $now, "Step $step->id: $error");
 
             return;
         }
-        $run->keep(new StepRecord($step->id, 'call', StepStatus::Done, $inputs, $answer->data, null, $attempts, $started, $now));
+        $run->keep(new StepRecord(
+            $step->id,
+            'call',
+            StepStatus::Done,
+            $inputs,
+            $answer->data,
+            null,
+            $attempts,
+            $started,
+            $now,
+        ));
         $run->moveOn();
     }
 
@@ -289,8 +363,13 @@ final readonly class RunSteps
         }
     }
 
-    private static function with(StepRecord $record, StepStatus $status, mixed $result, ?string $error, DateTimeImmutable $now): StepRecord
-    {
+    private static function with(
+        StepRecord $record,
+        StepStatus $status,
+        mixed $result,
+        ?string $error,
+        DateTimeImmutable $now,
+    ): StepRecord {
         return new StepRecord(
             $record->id,
             $record->kind,

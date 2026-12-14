@@ -11,7 +11,10 @@ use App\Domain\RuleNotFound;
 use App\Domain\Rules;
 use Psr\Clock\ClockInterface;
 
-/** The rule's unfinished runs cancelled, then the rule removed; answered as it was. The store can be down: that throws. */
+/**
+ * The rule's unfinished runs cancelled, then the rule removed; answered as it was. The store can be
+ * down: that throws.
+ */
 final readonly class RemoveRule
 {
     public function __construct(private Rules $rules, private CancelRuns $cancel, private ClockInterface $clock)

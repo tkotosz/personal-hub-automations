@@ -1,59 +1,119 @@
 # automations
 
-A [personal-hub](https://github.com/tkotosz/personal-hub) service built with the
-[Turnout](https://turnout.readthedocs.io/) framework. It meets the platform's service contract
-(personal-hub `docs/architecture.md`, section 7) and is the template new Turnout services are
-made from: copy it, run `bin/rename <name>`, replace the example.
+The [personal-hub](https://github.com/tkotosz/personal-hub) app for the owner's rules: "when this
+happens, do that", across the hub's services, without changes in those services. A rule starts on
+an event a service publishes, on a schedule, or by hand, and runs steps: it calls the services'
+tool operations (the same ones Claude uses), checks conditions, waits for events or for a time,
+and notifies the owner's phone. Rules are made in the admin app or by asking Claude
+(`automations_*` tools). Built with the [Turnout](https://turnout.readthedocs.io/) framework.
 
-- **Admin GraphQL** at `/graphql/admin`: a Federation v2 subgraph (`schema/admin.graphql`,
-  tkotosz/graphql-federation), each field resolved by running a use case.
-- **Events** as CloudEvents on the `events` exchange: recorded in an outbox table in the change's
-  transaction, sent by the worker; the events it listens to taken from its own queue and handled
-  once each (tkotosz/cloudevents-outbox, `Pdo\` and `Amqp\`).
-- `GET /health`, `GET /metrics` (Prometheus text, `automations_…`), `GET /mcp-tools/admin.graphql`
-  (its tools for Claude).
-- **Logs** as JSON lines on the error output with `service`, `correlationId`, `traceId`; the
-  correlation id from the gateway's `x-correlation-id` (a PSR-15 middleware); **traces** through
-  OpenTelemetry's PSR-15 and PDO instrumentation, continued by the event consumer.
-- **Migrations** (`migrations/*.sql`, `Turnout\Database\Migrations`) in the `-migrate`
-  container, which also declares the service's queue.
+## A rule
 
-The example: a note written through GraphQL (`createAutomationsNote`) is kept and announced
-(`automations.note.created`); the service's own consumer takes that event from its queue and marks
-the note acknowledged (`acknowledgedAt`), once.
+A rule has a name and a document. The admin app edits the document as YAML; the API takes and
+gives it as JSON.
+
+```yaml
+trigger:
+  event: activities.activity.imported     # or: schedule / manual, below
+steps:
+  - id: activity                          # optional: the name for references (default step1, …)
+    call: activities_get                  # a tool operation (automationCatalog lists them)
+    inputs: { id: "{{ trigger.data.id }}" }
+  - check:                                # stops the run quietly unless every condition holds
+      - { value: "{{ steps.activity.activity.startedAt }}", within: 48h }
+  - id: render
+    call: wornways_render
+    inputs: { preset: highlight, activityIds: ["{{ trigger.data.id }}"], automatic: true }
+  - id: done
+    wait:                                 # until one of these events arrives (its result)
+      - event: wornways.video.rendered
+        match: { data.jobId: "{{ steps.render.renderVideo.render.id }}" }
+    timeout: 6h                           # then the run fails
+  - if: { value: "{{ steps.done.type }}", equals: wornways.video.rendered }   # any step: skipped unless it holds
+    notify: { title: Highlight ready, text: "{{ steps.activity.activity.name }}", link: "/videos?video={{ steps.done.data.id }}" }
+  - delay: 2d
+  - call: wornways_delete_video
+    inputs: { id: "{{ steps.done.data.id }}" }
+    allowDestructive: true                # a destructive tool runs only with this
+    acceptErrors: [NOT_FOUND]             # userErrors with these codes count as done
+```
+
+`docs/story-highlight.yaml` is the full story highlight rule.
+
+- **Triggers:** `event: <type>` (any type a running service lists in its
+  `personal-hub.events.publishes` label); `schedule: { every: day, at: "06:30" }` or
+  `{ every: hour, at: ":15" }` (the owner's time zone, `AUTOMATIONS_TIME_ZONE`, Europe/Budapest by
+  default; a minute the worker was down is not made up for); `manual: { inputs: [name, …] }` (only by
+  hand, with those inputs). Any rule can also be run by hand: an event rule run by hand takes the
+  inputs as the event's `data` too, to try it with made-up data.
+- **Steps:** `call` (a tool operation; result: its `data`), `check` (conditions; when one does
+  not hold the run stops quietly as STOPPED), `wait` (one event or a list; `match` compares fields
+  of the event, `data.<field>`, `subject`, `source`; `timeout` up to 7d, default 1d), `delay` (up
+  to 7d), `notify` (`title`, `text`, `link`: an admin path, `urgency`: low, normal, high). Any step
+  may have `id` and `if`.
+- **References:** `{{ path }}` in any text: `trigger.type`, `trigger.subject`, `trigger.data.…`,
+  `trigger.inputs.…`, `trigger.time`, `steps.<id>.…`, `run.id`. A text that is only one reference
+  takes the value as it is (a list, a number); inside a longer text it is written in. A path that
+  leads nowhere is null.
+- **Conditions:** `{ value: <value>, <operator>: <operand> }`, one operator of `equals`,
+  `notEquals`, `in`, `notIn`, `exists` (true/false), `contains`, `greaterThan`, `lessThan`
+  (numbers or times), `within` / `olderThan` (a time, against a duration: `48h`). A list of them
+  holds when all hold.
+- **Durations:** `30s`, `15m`, `2h`, `2d`.
+
+Saving checks the document against the catalog and reports every problem at its place: an
+unknown tool or input, a required input missing, a destructive tool without `allowDestructive`,
+an event no service publishes, a reference to a step that does not come before, more than 50
+steps.
+
+## Runs
+
+Each start of a rule is a run, kept with every step's inputs, result, error, tries and times,
+for 30 days after it ends. A run waiting for an event or a time is in the database and survives
+restarts; the same event starts a rule once. A call that cannot be run (the service down, GraphQL
+errors) is tried again after 1, 5 and 25 minutes; a userError fails the run at once. A run that
+fails or times out notifies the owner ("Automation failed"), unless its rule turns that off. Every
+run's end is announced (`automations.run.finished`).
+
+Limits: a rule that starts 20 times within an hour pauses itself and notifies the owner (so a rule
+whose action causes its own trigger cannot loop); a run stops after 7 days (TIMED_OUT); turning a
+rule off or deleting it cancels its unfinished runs.
+
+## How it reaches the hub
+
+- **The catalog:** personal-hub's `bin/compose-schema` writes `var/catalog/` (the running
+  services, the events they publish, their admin tool files; personal-hub
+  `contract/mcp-tools.md`, "The catalog for automations"), mounted read-only at `/catalog`
+  (`PLATFORM_DIR`, `/opt/personal-hub` on the server). It is read again whenever a file changed.
+- **Calls:** a step's operation goes to the owning service's admin subgraph on the platform
+  network as the owner (`OWNER_TOKEN`, from `bin/add-service automations … --acts-for-owner`), as
+  gateway-admin sends it. An operation that reads fields another service adds through federation
+  fails as a step.
+- **Events:** its queue is bound to every event type (`*.*.*`); the worker takes each event
+  (rules started, waits ended), then takes the runs with something to do as far as they go, then
+  sends the outbox (`automations.notification.requested`, `automations.run.finished`).
 
 ## Running it
 
 personal-hub runs beside it (`../personal-hub`, `make up` there):
 
 ```sh
-make up        # .env.docker with its database and broker user (bin/add-service), build, start, compose the schemas
-make test      # Behat and PHPUnit in a container (the contract tests on the service's own database)
+make up        # .env.docker with its database, broker user and the owner's token, build, start, compose the schemas
+make test      # Behat and PHPUnit against a PostgreSQL of its own (no platform needed)
 make lint      # PHPStan (level max, the layers) and PHPCS
 make down
 ```
 
 In personal-hub, `make contract-verify` checks it with the other services.
 
-## A new service from it
-
-```sh
-cp -r personal-hub-turnout-automations personal-hub-<name> && cd personal-hub-<name>
-rm -rf .git .env.docker vendor var && git init -b main
-bin/rename <name>                 # every automations / Automations in the files
-composer update --lock            # the package's new name in composer.lock
-make up && make test && make lint
-```
-
-Then replace the example with the service's own: `src/Domain`, `src/Application`,
-`migrations/001-notes.sql`, `schema/admin.graphql`, `mcp-tools/admin.graphql`,
-`src/Presentation/Events/Subscriptions.php` and `HandleEvent`, the labels
-`personal-hub.events.*` in `compose.yaml`, `features/` and `tests/`.
-
 ## Layout and tests
 
-As the Turnout skeleton (see `AGENTS.md`): `src/Domain/`, `src/Application/<UseCase>/`,
-`src/Infrastructure/` (PostgreSQL, in memory), and the ways in: `src/Presentation/Http/`,
-`src/Presentation/Cli/` (`db:migrate`, `worker:run`) and `src/Presentation/Events/`. The five
-kinds of tests, one example of each: `features/` (Behat), `tests/Unit/`, `tests/Ports/`,
-`tests/Contract/` (in memory and PostgreSQL), `tests/EndToEnd/`.
+As the Turnout skeleton (see `AGENTS.md`): `src/Domain/` (rules, documents and their check,
+runs, values and conditions), `src/Application/<UseCase>/` (SaveRule, SwitchRule, DeleteRule,
+RunRule, TakeEvent, StartScheduled, AdvanceRuns, PurgeRuns, the reads; `Shared/RunSteps` is the
+engine), `src/Infrastructure/` (PostgreSQL, in memory, the file catalog, the HTTP calls, the
+outbox), and the ways in: `src/Presentation/Http/`, `src/Presentation/Cli/` (`db:migrate`,
+`worker:run`) and `src/Presentation/Events/`. Tests: the business rules as scenarios in
+`features/` (Behat, the story highlight rule end to end included), `tests/Unit/`, `tests/Ports/`,
+`tests/Contract/` (in memory and PostgreSQL), `tests/Adapters/` (the catalog files and the HTTP
+calls), `tests/EndToEnd/`.

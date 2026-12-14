@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Application\PurgeRuns;
 
 use App\Application\PurgeRuns\Component\PurgeOld;
-use App\Application\PurgeRuns\Data\PurgeRound;
 use App\Application\PurgeRuns\Data\Purged;
+use App\Application\PurgeRuns\Data\PurgeRound;
 use Turnout\Pipeline\BrokenPipe;
 use Turnout\Pipeline\Pipeline;
 

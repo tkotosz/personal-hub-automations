@@ -41,7 +41,12 @@ final readonly class KeepRule
         if ($rule === null) {
             return new RuleNotFound($id);
         }
-        $rule->change($checked->name, $checked->document, $checked->input->notifyOnFailure ?? $rule->notifyOnFailure, $now);
+        $rule->change(
+            $checked->name,
+            $checked->document,
+            $checked->input->notifyOnFailure ?? $rule->notifyOnFailure,
+            $now,
+        );
         $this->rules->save($rule);
 
         return $rule;

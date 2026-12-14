@@ -6,8 +6,8 @@ namespace App\Tests\Doubles;
 
 use DateInterval;
 use DateTimeImmutable;
-use Safe\DateTimeImmutable as SafeDateTime;
 use Psr\Clock\ClockInterface;
+use Safe\DateTimeImmutable as SafeDateTime;
 
 /** A clock the tests set and move on. */
 final class SettableClock implements ClockInterface

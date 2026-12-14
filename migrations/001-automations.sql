@@ -1,10 +1,11 @@
--- The owner's rules and their runs, and the tables of the event outbox (tkotosz/cloudevents-outbox,
+-- The owner's rules and their runs (JSON, not JSONB: a document keeps the order it was written
+-- in), and the tables of the event outbox (tkotosz/cloudevents-outbox,
 -- Pdo\): events waiting to be sent, and the events the consumer handled (for deduplication).
 CREATE TABLE rules (
     id uuid PRIMARY KEY,
     name TEXT NOT NULL,
     -- the document as written (trigger and steps), JSON
-    document JSONB NOT NULL,
+    document JSON NOT NULL,
     enabled BOOLEAN NOT NULL,
     paused_reason TEXT,
     notify_on_failure BOOLEAN NOT NULL,
@@ -20,13 +21,13 @@ CREATE TABLE runs (
     rule_name TEXT NOT NULL,
     -- what started it once (an event's id, a schedule's slot); null for a run by hand
     start_key TEXT,
-    trigger JSONB NOT NULL,
+    trigger JSON NOT NULL,
     status TEXT NOT NULL,
     -- every step's record, in order
-    steps JSONB NOT NULL,
+    steps JSON NOT NULL,
     next_step INT NOT NULL,
     -- the events it waits for ({ event, match }), and their types for finding it
-    waiting_for JSONB NOT NULL,
+    waiting_for JSON NOT NULL,
     wait_types TEXT[] NOT NULL,
     -- when the wait ends: a delay over, a retry due, a wait timed out
     resume_at TIMESTAMPTZ,

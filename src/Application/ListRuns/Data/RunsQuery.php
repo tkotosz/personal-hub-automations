@@ -13,7 +13,11 @@ final readonly class RunsQuery
      * @param positive-int $first
      * @param non-negative-int $offset
      */
-    public function __construct(public ?string $ruleId, public ?RunStatus $status, public int $first, public int $offset)
-    {
+    public function __construct(
+        public ?string $ruleId,
+        public ?RunStatus $status,
+        public int $first,
+        public int $offset,
+    ) {
     }
 }

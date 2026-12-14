@@ -1,4 +1,4 @@
-# A personal-hub service built with Turnout
+# automations: a personal-hub app built with Turnout
 
 See `README.md` for how it is laid out, run and checked. It meets personal-hub's service contract
 (`../personal-hub/docs/architecture.md`, section 7, and `contract/`); `make contract-verify` in
@@ -10,8 +10,10 @@ image has the PHP extensions the service needs (amqp, pdo_pgsql, opentelemetry).
   `src/Presentation/Http/Operations/` (health, metrics, tool file), `src/Presentation/Events/`
   (the queue's bindings and the handler: one use case per event type, deduplicated by event id),
   `src/Presentation/Cli/` (`db:migrate`, `worker:run`), `config/services.php` (database, broker,
-  outbox, logger). A change that records an event records it through `EventRecorder` inside the
-  change's own transaction (`PostgresNotes::add()`).
+  outbox, logger, catalog, the HTTP calls). Notifications and runs finished are recorded through
+  `EventRecorder` (`OutboxAnnouncements`), in the transaction open on the connection, if any.
+- The rule document's shape and the run engine's rules are in `README.md` and `features/`; a
+  change to either changes both. The engine is `src/Application/Shared/RunSteps.php`.
 - The labels in `compose.yaml` describe the service to the platform (personal-hub
   `contract/labels.md`): keep `personal-hub.events.publishes` / `.consumes` in step with what the
   code records and with `Subscriptions`.

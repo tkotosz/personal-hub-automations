@@ -20,9 +20,9 @@ use Turnout\Pipelines;
 
 /**
  * The way in for events: each event the worker takes from the queue, handled once (deduplicated by
- * its id, in the work's transaction) by TakeEvent (any type: rules start on it, waits end on it), inside a consumer span that
- * continues the trace of the change that recorded it. A use case's `BrokenPipe` throws, so the
- * message goes back on the queue and is tried again in a later round.
+ * its id, in the work's transaction) by TakeEvent (any type: rules start on it, waits end on it),
+ * inside a consumer span that continues the trace of the change that recorded it. A use case's
+ * `BrokenPipe` throws, so the message goes back on the queue and is tried again in a later round.
  */
 final readonly class HandleEvent
 {

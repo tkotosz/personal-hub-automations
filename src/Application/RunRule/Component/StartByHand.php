@@ -36,7 +36,10 @@ final readonly class StartByHand
         $missing = array_values(array_diff($trigger->inputs, array_keys($hand->inputs)));
         if ($missing !== []) {
             return new InvalidRule(array_map(
-                static fn (string $name): RuleProblem => new RuleProblem(['inputs', $name], "The rule needs the input $name."),
+                static fn (string $name): RuleProblem => new RuleProblem(
+                    ['inputs', $name],
+                    "The rule needs the input $name.",
+                ),
                 $missing,
             ));
         }

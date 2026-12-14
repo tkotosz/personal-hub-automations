@@ -38,13 +38,19 @@ final class RulesContext implements Context
     #[When('the owner turns :name off')]
     public function theOwnerTurnsOff(string $name): void
     {
-        $this->lastResult->value = $this->pipelines->run(SwitchRule::class, new RuleSwitch($this->automations->rule($name)->id, false));
+        $this->lastResult->value = $this->pipelines->run(
+            SwitchRule::class,
+            new RuleSwitch($this->automations->rule($name)->id, false),
+        );
     }
 
     #[When('the owner turns :name on')]
     public function theOwnerTurnsOn(string $name): void
     {
-        $this->lastResult->value = $this->pipelines->run(SwitchRule::class, new RuleSwitch($this->automations->rule($name)->id, true));
+        $this->lastResult->value = $this->pipelines->run(
+            SwitchRule::class,
+            new RuleSwitch($this->automations->rule($name)->id, true),
+        );
     }
 
     #[Given('the rule :name paused itself')]
@@ -66,7 +72,10 @@ final class RulesContext implements Context
     #[When('the owner deletes :name')]
     public function theOwnerDeletes(string $name): void
     {
-        $this->lastResult->value = $this->pipelines->run(DeleteRule::class, new RuleToDelete($this->automations->rule($name)->id));
+        $this->lastResult->value = $this->pipelines->run(
+            DeleteRule::class,
+            new RuleToDelete($this->automations->rule($name)->id),
+        );
         Assert::isInstanceOf($this->lastResult->value, Rule::class);
     }
 

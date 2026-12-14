@@ -34,7 +34,10 @@ final readonly class StartAndResume
         $now = $this->clock->now();
         $started = 0;
         foreach ($this->rules->enabled(TriggerKind::Event) as $rule) {
-            if ($rule->document->trigger->event === $event->type && $this->start->start($rule, "event:{$event->id}", $event->values(), $now) !== null) {
+            if (
+                $rule->document->trigger->event === $event->type
+                && $this->start->start($rule, "event:{$event->id}", $event->values(), $now) !== null
+            ) {
                 ++$started;
             }
         }

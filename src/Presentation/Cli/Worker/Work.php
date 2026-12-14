@@ -96,7 +96,10 @@ final readonly class Work
     {
         $started = $this->pipelines->run(StartScheduled::class, new ScheduleRound());
         if ($started instanceof BrokenPipe) {
-            $this->logger->error('Starting scheduled rules failed: {message}', ['message' => $started->exception->getMessage()]);
+            $this->logger->error(
+                'Starting scheduled rules failed: {message}',
+                ['message' => $started->exception->getMessage()],
+            );
         } elseif ($started->count > 0) {
             $this->logger->info('Scheduled rules started', ['count' => $started->count]);
         }
@@ -110,7 +113,10 @@ final readonly class Work
         }
     }
 
-    /** @return array{int, int}|null how many events it sent, and events and runs it handled; null when the round failed */
+    /**
+     * @return array{int, int}|null how many events it sent, and events and runs it handled; null when the
+     *     round failed
+     */
     private function round(OutboxRelay $relay, AmqpConsumer $consumer): ?array
     {
         try {

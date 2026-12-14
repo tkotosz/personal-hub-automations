@@ -30,7 +30,10 @@ final readonly class CheckRule
         $document = DocumentCheck::check($input->document, $this->catalog);
         if ($document instanceof InvalidRule) {
             return new InvalidRule([...$problems, ...array_map(
-                static fn (RuleProblem $problem): RuleProblem => new RuleProblem(['document', ...$problem->path], $problem->message),
+                static fn (RuleProblem $problem): RuleProblem => new RuleProblem(
+                    ['document', ...$problem->path],
+                    $problem->message,
+                ),
                 $document->problems,
             )]);
         }

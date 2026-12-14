@@ -1,0 +1,2 @@
+[{"name":"wornways","admin":"http://wornways:8080/graphql/admin","public":"","mcpTools":"admin","publishes":"wornways.video.*, wornways.render.failed","consumes":"","external":"","connections":""},
+ {"name":"hello","admin":"http://hello:8080/graphql/admin","public":"","mcpTools":"","publishes":"hello.greeting.*","consumes":"","external":"","connections":""}]
