@@ -6,7 +6,7 @@ Feature: The story highlight, as rules
 
   Rules:
     - The story highlight is one rule (docs/story-highlight.yaml), not code: an activity that
-      started within the last 48 hours and has a track gets a 15-second highlight in story size,
+      started within the last 48 hours and has a track with coordinates gets a 15-second highlight in story size,
       marked automatic.
     - When it is rendered the owner is notified "Highlight ready", linking to the video; when it
       fails, "Highlight failed" with the reason.
@@ -27,7 +27,7 @@ Feature: The story highlight, as rules
       """
     And the tool "activities_track" answers:
       """
-      activity: { track: { points: [{ latitude: 47.1, longitude: 18.0 }, { latitude: 47.2, longitude: 18.1 }] } }
+      activity: { track: { points: [{ latitude: null }, { latitude: 47.1 }, { latitude: 47.2 }, { latitude: 47.3 }, { latitude: 47.4 }] } }
       """
     And the tool "wornways_render" answers:
       """
@@ -107,6 +107,17 @@ Feature: The story highlight, as rules
     Given the tool "activities_track" answers:
       """
       activity: { track: null }
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then "wornways_render" was not called
+
+  Scenario: An indoor activity, points without coordinates, gets no highlight
+    Given the tool "activities_track" answers:
+      """
+      activity: { track: { points: [{ latitude: null }, { latitude: null }, { latitude: null }, { latitude: null }, { latitude: null }] } }
       """
     When the event "activities.activity.imported" arrives with:
       """

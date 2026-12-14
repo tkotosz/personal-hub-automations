@@ -125,6 +125,9 @@ final readonly class Work
             if ($advanced instanceof BrokenPipe) {
                 throw $advanced->exception;
             }
+            foreach ($advanced->broken as $broken) {
+                $this->logger->error('A run could not be taken up: {message}', ['message' => $broken]);
+            }
             $sent = $relay->relay(100);
         } catch (Throwable $exception) {
             $this->logger->error(

@@ -248,14 +248,17 @@ final readonly class RunSteps
         $before = $run->record($step->id);
         $attempts = ($before === null ? 0 : $before->attempts) + 1;
         $started = $before === null ? $now : $before->startedAt;
-        $tool = $this->catalog->tool($step->tool);
-        $problem = match (true) {
-            $tool === null => "No service offers the tool {$step->tool} any more.",
-            $tool->destructive && !$step->allowDestructive
-                => "{$step->tool} is destructive and the step does not allow it.",
-            default => null,
-        };
-        if ($tool === null || $problem !== null) {
+        try {
+            // a tool missing may come back (its service restarting while the catalog is collected)
+            $tool = $this->catalog->tool($step->tool)
+                ?? throw new RuntimeException("No service offers the tool {$step->tool} now.");
+        } catch (RuntimeException $exception) {
+            $this->retryOrFail($run, $rule, $step, $inputs, $attempts, $started, $now, $exception->getMessage());
+
+            return;
+        }
+        if ($tool->destructive && !$step->allowDestructive) {
+            $problem = "{$step->tool} is destructive and the step does not allow it.";
             $run->keep(new StepRecord(
                 $step->id,
                 'call',
@@ -274,36 +277,7 @@ final readonly class RunSteps
         try {
             $answer = $this->services->call($tool, $inputs);
         } catch (RuntimeException $exception) {
-            $pause = self::RETRY_PAUSES[$attempts - 1] ?? null;
-            $error = $exception->getMessage();
-            if ($pause === null) {
-                $run->keep(new StepRecord(
-                    $step->id,
-                    'call',
-                    StepStatus::Failed,
-                    $inputs,
-                    null,
-                    $error,
-                    $attempts,
-                    $started,
-                    $now,
-                ));
-                $this->end($run, $rule, RunStatus::Failed, $now, "Step $step->id failed $attempts times: $error");
-
-                return;
-            }
-            $run->keep(new StepRecord(
-                $step->id,
-                'call',
-                StepStatus::Waiting,
-                $inputs,
-                null,
-                $error,
-                $attempts,
-                $started,
-                null,
-            ));
-            $run->wait([], Duration::seconds($pause)->after($now));
+            $this->retryOrFail($run, $rule, $step, $inputs, $attempts, $started, $now, $exception->getMessage());
 
             return;
         }
@@ -343,6 +317,41 @@ final readonly class RunSteps
             $now,
         ));
         $run->moveOn();
+    }
+
+    /**
+     * A call that could not be run: tried again after its pause, or, after the last, the run fails.
+     *
+     * @param array<string, mixed> $inputs
+     */
+    private function retryOrFail(
+        Run $run,
+        Rule $rule,
+        CallStep $step,
+        array $inputs,
+        int $attempts,
+        DateTimeImmutable $started,
+        DateTimeImmutable $now,
+        string $error,
+    ): void {
+        $pause = self::RETRY_PAUSES[$attempts - 1] ?? null;
+        $done = $pause === null;
+        $run->keep(new StepRecord(
+            $step->id,
+            'call',
+            $done ? StepStatus::Failed : StepStatus::Waiting,
+            $inputs,
+            null,
+            $error,
+            $attempts,
+            $started,
+            $done ? $now : null,
+        ));
+        if ($pause === null) {
+            $this->end($run, $rule, RunStatus::Failed, $now, "Step $step->id failed $attempts times: $error");
+        } else {
+            $run->wait([], Duration::seconds($pause)->after($now));
+        }
     }
 
     /** The run ended: saved, announced, and the owner notified of a failure when the rule says so. */

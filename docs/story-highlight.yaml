@@ -1,4 +1,4 @@
-# The story highlight (personal-hub plans: activity-story-highlight, automations point 8): a
+# The story highlight: a
 # 15-second highlight in story size for every new activity that started within the last 48 hours
 # and has a track; a notification when it is ready (or failed); the video deleted two days later
 # (one deleted already, after it was shared from the admin app, counts as done).
@@ -14,12 +14,14 @@ steps:
   - id: recent
     check:
       - { value: "{{ steps.activity.activity.startedAt }}", within: 48h }
+  # a track with coordinates: an indoor activity has points (heart rate) without them; the middle
+  # one of 5 points spread over the activity, so a late GPS fix at the start does not count
   - id: track
     call: activities_track
-    inputs: { id: "{{ trigger.data.id }}", maxPoints: 2 }
+    inputs: { id: "{{ trigger.data.id }}", maxPoints: 5 }
   - id: hasTrack
     check:
-      - { value: "{{ steps.track.activity.track.points }}", exists: true }
+      - { value: "{{ steps.track.activity.track.points.2.latitude }}", exists: true }
   - id: render
     call: wornways_render
     inputs:

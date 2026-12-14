@@ -6,8 +6,9 @@ Feature: Run a rule's steps
   Rules:
     - Steps run in order. A step's inputs may refer to the trigger and to earlier steps' results.
     - call runs a tool operation; its result is the operation's data. A call that cannot be run is
-      tried again after 1, 5 and 25 minutes, then the run fails. A userError fails the run at
-      once, unless the step accepts its code.
+      tried again after 1, 5 and 25 minutes, then the run fails; so is a tool the catalog does not
+      offer at the moment (its service restarting). A userError fails the run at once, unless the
+      step accepts its code.
     - check stops the run quietly when a condition does not hold.
     - A step with if is skipped when its conditions do not all hold; the run goes on.
     - wait waits for the first matching event of the ones listed (its result), at most its timeout:
@@ -285,7 +286,7 @@ Feature: Run a rule's steps
     Then the run is failed
     And the owner is not notified
 
-  Scenario: A tool no longer offered fails its step
+  Scenario: A tool not offered is tried again (its service may be restarting), then fails its step
     Given the owner has the rule "Render":
       """
       trigger: { event: activities.activity.imported }
@@ -297,4 +298,6 @@ Feature: Run a rule's steps
       """
       id: a1
       """
-    Then the run failed: "Step render: No service offers the tool wornways_render any more."
+    Then the run is waiting
+    When 31 minutes pass
+    Then the run failed: "Step render failed 4 times: No service offers the tool wornways_render now."

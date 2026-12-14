@@ -9,8 +9,12 @@ use App\Application\AdvanceRuns\Data\AdvanceRound;
 use App\Application\Shared\RunSteps;
 use App\Domain\Runs;
 use Psr\Clock\ClockInterface;
+use RuntimeException;
 
-/** The due runs, oldest first, each taken as far as it goes now. The store can be down: that throws. */
+/**
+ * The due runs, oldest first, each taken as far as it goes now; a run that breaks is noted and the
+ * others go on. Finding the due runs can fail (the store down): that throws.
+ */
 final readonly class AdvanceDue
 {
     public function __construct(private Runs $runs, private RunSteps $steps, private ClockInterface $clock)
@@ -21,10 +25,15 @@ final readonly class AdvanceDue
     {
         $now = $this->clock->now();
         $due = $this->runs->due($now, $round->limit);
+        $broken = [];
         foreach ($due as $run) {
-            $this->steps->advance($run, $now);
+            try {
+                $this->steps->advance($run, $now);
+            } catch (RuntimeException $exception) {
+                $broken[] = "$run->id: {$exception->getMessage()}";
+            }
         }
 
-        return new Advanced(count($due));
+        return new Advanced(count($due), $broken);
     }
 }
