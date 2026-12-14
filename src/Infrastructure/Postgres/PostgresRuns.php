@@ -1,0 +1,210 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\Postgres;
+
+use App\Application\ListRuns\ReadModel\ListedRuns;
+use App\Application\ListRuns\ReadModel\RunPage;
+use App\Domain\Duration;
+use App\Domain\Run;
+use App\Domain\Runs;
+use App\Domain\RunStatus;
+use App\Infrastructure\RunRecords;
+use DateTimeImmutable;
+use PDO;
+use PDOException;
+use RuntimeException;
+
+use function Safe\json_decode;
+use function Safe\preg_match;
+use function Safe\json_encode;
+
+/** The runs in the service's PostgreSQL database (`migrations/001-automations.sql`). */
+final readonly class PostgresRuns implements Runs, ListedRuns
+{
+    private const string TIME = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
+    private const string COLUMNS = 'id, rule_id, rule_name, start_key, trigger, status, steps, next_step, waiting_for, error, '
+        . "to_char(resume_at AT TIME ZONE 'UTC', " . self::TIME . ') AS resume_at, '
+        . "to_char(started_at AT TIME ZONE 'UTC', " . self::TIME . ') AS started_at, '
+        . "to_char(finished_at AT TIME ZONE 'UTC', " . self::TIME . ') AS finished_at';
+    private const string UNFINISHED = "status IN ('RUNNING', 'WAITING')";
+
+    public function __construct(private PDO $pdo)
+    {
+    }
+
+    public function start(Run $run): bool
+    {
+        try {
+            $insert = $this->pdo->prepare(
+                'INSERT INTO runs (id, rule_id, rule_name, start_key, trigger, status, steps, next_step, waiting_for,'
+                . ' wait_types, resume_at, started_at, finished_at, error) VALUES (:id, :rule, :name, :key,'
+                . ' CAST(:trigger AS jsonb), :status, CAST(:steps AS jsonb), :next, CAST(:waiting AS jsonb),'
+                . ' CAST(:types AS text[]), :resume, :started, :finished, :error)'
+                . ' ON CONFLICT (rule_id, start_key) WHERE start_key IS NOT NULL DO NOTHING',
+            );
+            $insert->execute([
+                ...$this->values($run),
+                'rule' => $run->ruleId,
+                'name' => $run->ruleName,
+                'key' => $run->startKey,
+                'trigger' => json_encode((object) $run->trigger),
+                'started' => RunRecords::time($run->startedAt),
+            ]);
+
+            return $insert->rowCount() > 0;
+        } catch (PDOException $exception) {
+            throw new RuntimeException('The runs could not be saved: ' . $exception->getMessage(), 0, $exception);
+        }
+    }
+
+    public function save(Run $run): void
+    {
+        try {
+            $this->pdo->prepare(
+                'UPDATE runs SET status = :status, steps = CAST(:steps AS jsonb), next_step = :next,'
+                . ' waiting_for = CAST(:waiting AS jsonb), wait_types = CAST(:types AS text[]), resume_at = :resume,'
+                . ' finished_at = :finished, error = :error WHERE id = :id',
+            )->execute($this->values($run));
+        } catch (PDOException $exception) {
+            throw new RuntimeException('The runs could not be saved: ' . $exception->getMessage(), 0, $exception);
+        }
+    }
+
+    public function get(string $id): ?Run
+    {
+        if (preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $id) !== 1) {
+            return null;
+        }
+
+        return $this->select('SELECT ' . self::COLUMNS . ' FROM runs WHERE id = ?', [$id])[0] ?? null;
+    }
+
+    public function due(DateTimeImmutable $now, int $limit): array
+    {
+        return $this->select(
+            'SELECT ' . self::COLUMNS . " FROM runs WHERE status = 'RUNNING'"
+            . " OR (status = 'WAITING' AND (resume_at <= :now OR started_at <= :old))"
+            . ' ORDER BY started_at, id LIMIT ' . max(1, $limit),
+            ['now' => RunRecords::time($now), 'old' => RunRecords::time(Duration::days(Run::MAX_DAYS)->before($now))],
+        );
+    }
+
+    public function waitingFor(string $type): array
+    {
+        return $this->select(
+            'SELECT ' . self::COLUMNS . " FROM runs WHERE status = 'WAITING' AND :type = ANY(wait_types) ORDER BY started_at, id",
+            ['type' => $type],
+        );
+    }
+
+    public function startedSince(string $ruleId, DateTimeImmutable $since): int
+    {
+        try {
+            $count = $this->pdo->prepare('SELECT COUNT(*) FROM runs WHERE rule_id = ? AND started_at >= ?');
+            $count->execute([$ruleId, RunRecords::time($since)]);
+
+            return (int) $count->fetchColumn();
+        } catch (PDOException $exception) {
+            throw new RuntimeException('The runs could not be read: ' . $exception->getMessage(), 0, $exception);
+        }
+    }
+
+    public function unfinished(string $ruleId): array
+    {
+        return $this->select(
+            'SELECT ' . self::COLUMNS . ' FROM runs WHERE rule_id = :rule AND ' . self::UNFINISHED . ' ORDER BY started_at, id',
+            ['rule' => $ruleId],
+        );
+    }
+
+    public function purge(DateTimeImmutable $before): int
+    {
+        try {
+            $delete = $this->pdo->prepare('DELETE FROM runs WHERE finished_at < ?');
+            $delete->execute([RunRecords::time($before)]);
+
+            return $delete->rowCount();
+        } catch (PDOException $exception) {
+            throw new RuntimeException('The runs could not be purged: ' . $exception->getMessage(), 0, $exception);
+        }
+    }
+
+    public function page(?string $ruleId, ?RunStatus $status, int $first, int $offset): RunPage
+    {
+        $where = [];
+        $parameters = [];
+        if ($ruleId !== null) {
+            $where[] = 'rule_id::text = :rule';
+            $parameters['rule'] = $ruleId;
+        }
+        if ($status !== null) {
+            $where[] = 'status = :status';
+            $parameters['status'] = $status->value;
+        }
+        $filter = $where === [] ? '' : ' WHERE ' . implode(' AND ', $where);
+        $runs = $this->select(
+            'SELECT ' . self::COLUMNS . ' FROM runs' . $filter . ' ORDER BY started_at DESC, id DESC'
+            . ' LIMIT ' . ($first + 1) . ' OFFSET ' . $offset,
+            $parameters,
+        );
+        try {
+            $total = $this->pdo->prepare('SELECT COUNT(*) FROM runs' . $filter);
+            $total->execute($parameters);
+            $count = (int) $total->fetchColumn();
+        } catch (PDOException $exception) {
+            throw new RuntimeException('The runs could not be read: ' . $exception->getMessage(), 0, $exception);
+        }
+
+        return new RunPage(array_slice($runs, 0, $first), count($runs) > $first, $count);
+    }
+
+    /** @return array<string, mixed> what a save writes */
+    private function values(Run $run): array
+    {
+        $waits = RunRecords::waits($run);
+
+        return [
+            'id' => $run->id,
+            'status' => $run->status->value,
+            'steps' => json_encode(RunRecords::steps($run)),
+            'next' => $run->next,
+            'waiting' => json_encode($waits),
+            'types' => '{' . implode(',', array_map(
+                static fn (array $wait): string => '"' . addcslashes($wait['event'], '"\\') . '"',
+                $waits,
+            )) . '}',
+            'resume' => $run->resumeAt === null ? null : RunRecords::time($run->resumeAt),
+            'finished' => $run->finishedAt === null ? null : RunRecords::time($run->finishedAt),
+            'error' => $run->error,
+        ];
+    }
+
+    /**
+     * @param array<array-key, mixed> $parameters
+     * @return list<Run>
+     */
+    private function select(string $sql, array $parameters): array
+    {
+        try {
+            $statement = $this->pdo->prepare($sql);
+            $statement->execute($parameters);
+            $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        } catch (PDOException $exception) {
+            throw new RuntimeException('The runs could not be read: ' . $exception->getMessage(), 0, $exception);
+        }
+        $runs = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            foreach (['trigger', 'steps', 'waiting_for'] as $json) {
+                $row[$json] = json_decode(is_string($row[$json] ?? null) ? $row[$json] : 'null', true);
+            }
+            $runs[] = RunRecords::run($row);
+        }
+
+        return $runs;
+    }
+}

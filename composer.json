@@ -1,0 +1,66 @@
+{
+    "name": "tkotosz/personal-hub-automations",
+    "description": "The personal-hub automations app: rules that react to the hub's events and call the services' tool operations",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.4",
+        "ext-amqp": "*",
+        "ext-opentelemetry": "*",
+        "ext-pdo_pgsql": "*",
+        "monolog/monolog": "^3.13",
+        "nyholm/psr7": "^1.8",
+        "open-telemetry/exporter-otlp": "^1.7",
+        "open-telemetry/opentelemetry-auto-pdo": "^0.6",
+        "open-telemetry/opentelemetry-auto-psr15": "^1.3",
+        "open-telemetry/sdk": "^1.19",
+        "symfony/http-client": "^8.1",
+        "thecodingmachine/safe": "^3.5",
+        "tkotosz/cloudevents-outbox": "^0.2",
+        "tkotosz/graphql-federation": "^0.1",
+        "tkotosz/personal-hub-sdk": "^0.1",
+        "tkotosz/turnout": "^0.3"
+    },
+    "require-dev": {
+        "behat/behat": "^4.1",
+        "phpat/phpat": "^0.12",
+        "phpstan/phpstan": "^2.4",
+        "phpstan/phpstan-deprecation-rules": "^2.0",
+        "phpstan/phpstan-phpunit": "^2.1",
+        "phpstan/phpstan-strict-rules": "^2.1",
+        "phpstan/phpstan-webmozart-assert": "^2.0",
+        "phpunit/phpunit": "^13.5",
+        "slevomat/coding-standard": "^8.32",
+        "squizlabs/php_codesniffer": "^4.0",
+        "symfony/yaml": "^8.0",
+        "thecodingmachine/phpstan-safe-rule": "^1.5",
+        "tkotosz/turnout-phpstan": "^0.4",
+        "tkotosz/turnout-viewer": "^0.1",
+        "webmozart/assert": "^2.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "App\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": false,
+            "dealerdirect/phpcodesniffer-composer-installer": false
+        }
+    },
+    "scripts": {
+        "post-create-project-cmd": [
+            "@php -r \"foreach (['.github/workflows/skeleton.yml', '.github/workflows/dependabot-auto-merge.yml', '.github/workflows/dependabot-checks-failed.yml', '.gitattributes'] as \\$f) { if (is_file(\\$f)) { unlink(\\$f); } }\""
+        ]
+    },
+    "scripts-descriptions": {
+        "post-create-project-cmd": "Removes the skeleton's own files: its test workflow, its Dependabot workflows and .gitattributes"
+    }
+}

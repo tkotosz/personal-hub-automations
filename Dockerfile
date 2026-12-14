@@ -1,0 +1,22 @@
+# The service's one image: FrankenPHP serves HTTP; the same image runs the migrations and the
+# worker (outbox relay, event consumer, scheduled jobs).
+FROM dunglas/frankenphp:1.14.1-php8.5-alpine AS base
+RUN install-php-extensions pdo_pgsql apcu opcache sockets pcntl intl zip opentelemetry amqp
+COPY --from=composer:2.11.3 /usr/bin/composer /usr/bin/composer
+ENV APP_ENV=prod SERVER_NAME=":8080" COMPOSER_ALLOW_SUPERUSER=1
+WORKDIR /app
+
+FROM base AS dev
+# Tests and static analysis: the source is mounted, dependencies include the dev tools.
+ENV APP_ENV=test
+
+FROM base AS prod
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-progress
+COPY . .
+RUN composer dump-autoload --no-dev --classmap-authoritative \
+ && chown -R www-data:www-data /data/caddy /config/caddy
+COPY Caddyfile /etc/frankenphp/Caddyfile
+USER www-data
+EXPOSE 8080
+HEALTHCHECK --interval=5s --retries=20 CMD wget -q -O /dev/null http://127.0.0.1:8080/health || exit 1

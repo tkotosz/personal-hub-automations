@@ -1,0 +1,70 @@
+# The application's checks, on every push to main and every pull request. Each job's name is a
+# check a branch ruleset can require.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Weekly run: an advisory published since composer.lock was written fails the audit
+  schedule:
+    - cron: '0 3 * * 6'
+
+permissions:
+  contents: read
+
+# a new push to a branch or pull request cancels its runs that are still going
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # the PHP version and extensions the service's image has (Dockerfile)
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+          extensions: amqp, opentelemetry, pdo_pgsql, pdo_sqlite
+
+      - name: Validate composer.json
+        run: composer validate --strict
+
+      # the versions composer.lock names: what runs in production
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress
+
+      # installing from the lock resolves nothing, so Composer's own blocking of vulnerable
+      # versions doesn't apply: the lock is audited instead (an abandoned package fails it too)
+      - name: Audit the locked dependencies
+        run: composer audit --locked
+
+      - name: Run the application tests (features/)
+        run: vendor/bin/behat --strict --no-interaction
+
+      # the contract tests run against PostgreSQL too (TEST_DATABASE_URL)
+      - name: Run the unit, port, contract and end-to-end tests
+        run: vendor/bin/phpunit
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+
+      - name: Run PHPStan (level max)
+        run: vendor/bin/phpstan analyse --no-progress
+
+      - name: Check the code style (PSR-12)
+        run: vendor/bin/phpcs

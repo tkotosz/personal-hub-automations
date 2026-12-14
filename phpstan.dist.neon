@@ -1,0 +1,33 @@
+# Level max, with the extensions included by hand (no extension installer): PHPStan's own
+# (deprecated calls, PHPUnit's assertions, the strict rules with `?:` allowed, webmozart/assert
+# as the Behat context uses it), thecodingmachine/safe's (a PHP function failing with false
+# called as its Safe\ version, which throws), Turnout's, and phpat for the layers
+# (tests/Architecture/Layers.php).
+includes:
+    - vendor/phpstan/phpstan-deprecation-rules/rules.neon
+    - vendor/phpstan/phpstan-phpunit/extension.neon
+    - vendor/phpstan/phpstan-phpunit/rules.neon
+    - vendor/phpstan/phpstan-strict-rules/rules.neon
+    - vendor/phpstan/phpstan-webmozart-assert/extension.neon
+    - vendor/thecodingmachine/phpstan-safe-rule/phpstan-safe-rule.neon
+    - vendor/tkotosz/phpstan-utility-types/extension.neon
+    - vendor/tkotosz/phpstan-no-throw/extension.neon
+    - vendor/tkotosz/turnout-phpstan/extension.neon
+    - vendor/phpat/phpat/extension.neon
+
+parameters:
+    level: max
+    paths:
+        - behat.php
+        - config
+        - public
+        - src
+        - tests
+    strictRules:
+        disallowedShortTernary: false
+
+services:
+    -
+        class: App\Tests\Architecture\Layers
+        tags:
+            - phpat.test

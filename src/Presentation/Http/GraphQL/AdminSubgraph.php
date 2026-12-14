@@ -1,0 +1,213 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Presentation\Http\GraphQL;
+
+use App\Application\DeleteRule\Data\RuleToDelete;
+use App\Application\DeleteRule\DeleteRule;
+use App\Application\FindRule\Data\RuleQuery;
+use App\Application\FindRule\FindRule;
+use App\Application\FindRun\Data\RunQuery;
+use App\Application\FindRun\FindRun;
+use App\Application\ListRules\Data\RulesQuery;
+use App\Application\ListRules\ListRules;
+use App\Application\ListRuns\Data\RunsQuery;
+use App\Application\ListRuns\ListRuns;
+use App\Application\RunRule\Data\HandRun;
+use App\Application\RunRule\RunRule;
+use App\Application\SaveRule\Data\RuleInput;
+use App\Application\SaveRule\SaveRule;
+use App\Application\ShowCatalog\Data\CatalogQuery;
+use App\Application\ShowCatalog\ShowCatalog;
+use App\Application\SwitchRule\Data\RuleSwitch;
+use App\Application\SwitchRule\SwitchRule;
+use App\Domain\InvalidRule;
+use App\Domain\Rule;
+use App\Domain\RuleNotFound;
+use App\Domain\RuleNotStarted;
+use App\Domain\Run;
+use App\Domain\RunNotFound;
+use App\Domain\RunStatus;
+use RuntimeException;
+use Tkotosz\GraphQLFederation\Subgraph;
+use Turnout\Pipeline\BrokenPipe;
+use Turnout\Pipelines;
+
+use function Safe\file_get_contents;
+
+/**
+ * The admin GraphQL subgraph (`schema/admin.graphql`, a Federation v2 subgraph): each field that
+ * needs one resolved by running a use case. Expected problems come back as `userErrors` (a refused
+ * document gives one per problem, at its place under `input.document`); a store that is down (a
+ * `BrokenPipe`) is a GraphQL error, as the conventions say. Lists page by offset.
+ */
+final class AdminSubgraph
+{
+    private ?Subgraph $subgraph = null;
+
+    public function __construct(private readonly Pipelines $pipelines)
+    {
+    }
+
+    public function subgraph(): Subgraph
+    {
+        return $this->subgraph ??= new Subgraph(
+            sdl: file_get_contents(dirname(__DIR__, 4) . '/schema/admin.graphql'),
+            resolvers: [
+                'Query.automationRules' => fn (mixed $r, array $a): array => $this->rules($a),
+                'Query.automationRule' => fn (mixed $r, array $a): ?array => $this->rule(Arguments::id($a)),
+                'Query.automationRuns' => fn (mixed $r, array $a): array => $this->runs(
+                    Arguments::string($a, 'ruleId'),
+                    $a,
+                ),
+                'Query.automationRun' => fn (mixed $r, array $a): ?array => $this->run(Arguments::id($a)),
+                'Query.automationCatalog' => fn (): array => $this->catalog(),
+                'AutomationRule.runs' => fn (mixed $rule, array $a): array => $this->runs(
+                    is_array($rule) && is_string($rule['id'] ?? null) ? $rule['id'] : '',
+                    $a,
+                ),
+                'AutomationRun.rule' => fn (mixed $run): ?array => $this->rule(
+                    is_array($run) && is_string($run['ruleId'] ?? null) ? $run['ruleId'] : '',
+                ),
+                'Mutation.createAutomationRule' => fn (mixed $r, array $a): array => $this->save(null, Arguments::input($a)),
+                'Mutation.updateAutomationRule' => fn (mixed $r, array $a): array => $this->save(
+                    Arguments::string(Arguments::input($a), 'id') ?? '',
+                    Arguments::input($a),
+                ),
+                'Mutation.enableAutomationRule' => fn (mixed $r, array $a): array => $this->rulePayload(
+                    $this->pipelines->run(SwitchRule::class, new RuleSwitch(Arguments::id($a), true)),
+                ),
+                'Mutation.disableAutomationRule' => fn (mixed $r, array $a): array => $this->rulePayload(
+                    $this->pipelines->run(SwitchRule::class, new RuleSwitch(Arguments::id($a), false)),
+                ),
+                'Mutation.deleteAutomationRule' => fn (mixed $r, array $a): array => $this->rulePayload(
+                    $this->pipelines->run(DeleteRule::class, new RuleToDelete(Arguments::id($a))),
+                ),
+                'Mutation.runAutomationRule' => fn (mixed $r, array $a): array => $this->runByHand(Arguments::input($a)),
+            ],
+            references: [
+                'AutomationRule' => fn (array $representation): ?array => $this->rule(Arguments::id($representation)),
+                'AutomationRun' => fn (array $representation): ?array => $this->run(Arguments::id($representation)),
+            ],
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function rules(array $args): array
+    {
+        [$first, $offset] = Arguments::paging($args);
+        $page = $this->pipelines->run(ListRules::class, new RulesQuery($first, $offset));
+        if ($page instanceof BrokenPipe) {
+            throw new RuntimeException('The rules could not be read', 0, $page->exception);
+        }
+
+        return Shapes::page(array_map(Shapes::rule(...), $page->rules), $page->hasNextPage, $page->totalCount, $offset);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function rule(string $id): ?array
+    {
+        $rule = $this->pipelines->run(FindRule::class, new RuleQuery($id));
+
+        return match (true) {
+            $rule instanceof Rule => Shapes::rule($rule),
+            $rule instanceof RuleNotFound => null,
+            $rule instanceof BrokenPipe => throw new RuntimeException('The rule could not be read', 0, $rule->exception),
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function runs(?string $ruleId, array $args): array
+    {
+        [$first, $offset] = Arguments::paging($args);
+        $status = RunStatus::tryFrom(Arguments::string($args, 'status') ?? '');
+        $page = $this->pipelines->run(ListRuns::class, new RunsQuery($ruleId, $status, $first, $offset));
+        if ($page instanceof BrokenPipe) {
+            throw new RuntimeException('The runs could not be read', 0, $page->exception);
+        }
+
+        return Shapes::page(array_map(Shapes::run(...), $page->runs), $page->hasNextPage, $page->totalCount, $offset);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function run(string $id): ?array
+    {
+        $run = $this->pipelines->run(FindRun::class, new RunQuery($id));
+
+        return match (true) {
+            $run instanceof Run => Shapes::run($run),
+            $run instanceof RunNotFound => null,
+            $run instanceof BrokenPipe => throw new RuntimeException('The run could not be read', 0, $run->exception),
+        };
+    }
+
+    /** @return array<string, mixed> */
+    private function catalog(): array
+    {
+        $catalog = $this->pipelines->run(ShowCatalog::class, new CatalogQuery());
+        if ($catalog instanceof BrokenPipe) {
+            throw new RuntimeException('The catalog could not be read', 0, $catalog->exception);
+        }
+
+        return Shapes::catalog($catalog);
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private function save(?string $id, array $input): array
+    {
+        $notify = $input['notifyOnFailure'] ?? null;
+
+        return $this->rulePayload($this->pipelines->run(SaveRule::class, new RuleInput(
+            $id,
+            Arguments::string($input, 'name') ?? '',
+            $input['document'] ?? null,
+            is_bool($notify) ? $notify : null,
+        )));
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private function runByHand(array $input): array
+    {
+        $inputs = $input['inputs'] ?? [];
+        if (!is_array($inputs) || ($inputs !== [] && array_is_list($inputs))) {
+            return ['run' => null, 'userErrors' => [Shapes::error(['input', 'inputs'], 'INVALID_INPUTS', 'inputs is a map of names to values.')]];
+        }
+        $named = [];
+        foreach ($inputs as $key => $value) {
+            $named[(string) $key] = $value;
+        }
+        $run = $this->pipelines->run(RunRule::class, new HandRun(Arguments::string($input, 'id') ?? '', $named));
+
+        return match (true) {
+            $run instanceof Run => ['run' => Shapes::run($run), 'userErrors' => []],
+            $run instanceof RuleNotFound => ['run' => null, 'userErrors' => [Shapes::notFound()]],
+            $run instanceof InvalidRule => ['run' => null, 'userErrors' => Shapes::problems($run, ['input'], 'MISSING_INPUT')],
+            $run instanceof RuleNotStarted => ['run' => null, 'userErrors' => [Shapes::error(['input', 'id'], 'PAUSED', $run->reason)]],
+            $run instanceof BrokenPipe => throw new RuntimeException('The rule could not be run', 0, $run->exception),
+        };
+    }
+
+    /** @return array<string, mixed> */
+    private function rulePayload(Rule|RuleNotFound|InvalidRule|BrokenPipe $rule): array
+    {
+        return match (true) {
+            $rule instanceof Rule => ['rule' => Shapes::rule($rule), 'userErrors' => []],
+            $rule instanceof RuleNotFound => ['rule' => null, 'userErrors' => [Shapes::notFound()]],
+            $rule instanceof InvalidRule => ['rule' => null, 'userErrors' => Shapes::problems($rule, ['input'], 'INVALID_RULE')],
+            $rule instanceof BrokenPipe => throw new RuntimeException('The rule could not be saved', 0, $rule->exception),
+        };
+    }
+}

@@ -1,0 +1,86 @@
+# The automations app's tools for Claude: the owner's rules ("when this happens, do that") and
+# their runs. A rule's document is JSON: { trigger, steps }. Read automations_catalog first for the
+# tools a step can call (with their inputs) and the event types a rule can start on or wait for.
+# `{ADMIN_URL}` is the admin app's address.
+
+query AutomationsCatalog
+@mcpTool(name: "automations_catalog", description: "What a rule can use: every tool a `call` step can run (name, service, description, inputs with type and required, writes, destructive) and the event types the services publish (patterns: * is one word). Read it before writing a rule.") {
+  automationCatalog {
+    tools { name service description writes destructive inputs { name type required } }
+    events
+  }
+}
+
+query AutomationsListRules($first: Int = 50, $after: String)
+@mcpTool(name: "automations_list_rules", description: "The owner's automation rules by name: on or off (and why one paused itself), what starts it, its document. A rule opens at {ADMIN_URL}/automations?rule=<id>. Page with `after` = the previous page's endCursor.") {
+  automationRules(first: $first, after: $after) {
+    nodes { id name enabled pausedReason triggerKind triggerEvent notifyOnFailure document updatedAt }
+    pageInfo { hasNextPage endCursor }
+    totalCount
+  }
+}
+
+mutation AutomationsCreateRule($name: String!, $document: JSON!, $notifyOnFailure: Boolean)
+@mcpTool(name: "automations_create_rule", description: "Makes a rule, on at once. `document` is JSON: { \"trigger\": T, \"steps\": [S, …] }. T is one of { \"event\": \"activities.activity.imported\" }, { \"schedule\": { \"every\": \"day\", \"at\": \"06:30\" } } (or every hour, at \":15\"; the owner's time zone), { \"manual\": { \"inputs\": [\"name\"] } }. Each step (1 to 50) may have \"id\" (for references) and \"if\" (conditions: skipped unless all hold), and one of: { \"call\": \"<tool>\", \"inputs\": {…}, \"allowDestructive\": true (needed for destructive tools), \"acceptErrors\": [\"NOT_FOUND\"] (userError codes that count as done) } (result: the operation's data); { \"check\": [conditions] } (the run stops quietly unless all hold); { \"wait\": [{ \"event\": \"<type>\", \"match\": { \"data.jobId\": \"{{ steps.render.renderVideo.render.id }}\" } }], \"timeout\": \"2h\" } (result: the event); { \"delay\": \"2d\" }; { \"notify\": { \"title\", \"text\", \"link\": \"/videos?video=…\", \"urgency\": \"low|normal|high\" } }. A condition is { \"value\": <value>, <operator>: <operand> } with one operator: equals, notEquals, in, notIn, exists (true/false), contains, greaterThan, lessThan, within (\"48h\": a time in the last 48 hours), olderThan. Values refer to what is known as {{ trigger.data.id }}, {{ trigger.subject }}, {{ trigger.inputs.<name> }}, {{ steps.<id>.<path> }}, {{ run.id }}; a text that is only one reference keeps the value's type. Durations: 30s, 15m, 2h, 2d (at most 7d). Every problem comes back as a userError at its place. A failed run notifies the owner unless notifyOnFailure is false.") {
+  createAutomationRule(input: { name: $name, document: $document, notifyOnFailure: $notifyOnFailure }) {
+    rule { id name enabled triggerKind triggerEvent }
+    userErrors { path code message }
+  }
+}
+
+mutation AutomationsUpdateRule($id: ID!, $name: String!, $document: JSON!, $notifyOnFailure: Boolean)
+@mcpTool(name: "automations_update_rule", description: "Replaces a rule's name and document (the whole document, as automations_create_rule describes it; checked the same way); on or off stays as it was. Runs already started go on with the rule's new steps from the step they are at.") {
+  updateAutomationRule(input: { id: $id, name: $name, document: $document, notifyOnFailure: $notifyOnFailure }) {
+    rule { id name enabled triggerKind triggerEvent updatedAt }
+    userErrors { path code message }
+  }
+}
+
+mutation AutomationsEnableRule($id: ID!)
+@mcpTool(name: "automations_enable_rule", description: "Turns a rule on: it starts on its trigger again (a rule that paused itself for starting too often is turned on this way, once fixed).") {
+  enableAutomationRule(id: $id) {
+    rule { id name enabled pausedReason }
+    userErrors { path code message }
+  }
+}
+
+mutation AutomationsDisableRule($id: ID!)
+@mcpTool(name: "automations_disable_rule", description: "Turns a rule off: it no longer starts on its trigger (it can still be run by hand); its runs not finished are cancelled.") {
+  disableAutomationRule(id: $id) {
+    rule { id name enabled }
+    userErrors { path code message }
+  }
+}
+
+mutation AutomationsDeleteRule($id: ID!)
+@mcpTool(name: "automations_delete_rule", description: "Deletes a rule for good (it cannot be restored); its unfinished runs are cancelled, its runs kept for their 30 days.") {
+  deleteAutomationRule(id: $id) {
+    rule { id name }
+    userErrors { path code message }
+  }
+}
+
+mutation AutomationsRunRule($id: ID!, $inputs: JSON)
+@mcpTool(name: "automations_run_rule", description: "Runs a rule now, on or off. `inputs` is a map: a manual rule's inputs ({{ trigger.inputs.<name> }}); for an event rule they are also the event's data ({{ trigger.data.<field> }}), to try it with made-up data. The run goes on in the background: follow it with automations_get_run.") {
+  runAutomationRule(input: { id: $id, inputs: $inputs }) {
+    run { id status startedAt }
+    userErrors { path code message }
+  }
+}
+
+query AutomationsListRuns($ruleId: ID, $status: AutomationRunStatus, $first: Int = 20, $after: String)
+@mcpTool(name: "automations_list_runs", description: "Runs, newest first: of one rule (`ruleId`) or all, in one state (RUNNING, WAITING, SUCCEEDED, STOPPED: a check did not hold, FAILED, CANCELLED, TIMED_OUT) or any. Runs are kept 30 days after they end. A run opens at {ADMIN_URL}/automations?run=<id>.") {
+  automationRuns(ruleId: $ruleId, status: $status, first: $first, after: $after) {
+    nodes { id ruleId ruleName status startedAt finishedAt error resumeAt }
+    pageInfo { hasNextPage endCursor }
+    totalCount
+  }
+}
+
+query AutomationsGetRun($id: ID!)
+@mcpTool(name: "automations_get_run", description: "One run in full: what started it (trigger), its status and error, what it waits for, and every step's inputs, result, error and tries.") {
+  automationRun(id: $id) {
+    id ruleId ruleName trigger status error waitingFor resumeAt startedAt finishedAt
+    steps { id kind status inputs result error attempts startedAt finishedAt }
+  }
+}

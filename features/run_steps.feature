@@ -1,0 +1,300 @@
+Feature: Run a rule's steps
+  In order to have "when this happens, do that" done for me
+  As the owner
+  I want a run to go through its rule's steps, wait when it has to, and tell me when it fails
+
+  Rules:
+    - Steps run in order. A step's inputs may refer to the trigger and to earlier steps' results.
+    - call runs a tool operation; its result is the operation's data. A call that cannot be run is
+      tried again after 1, 5 and 25 minutes, then the run fails. A userError fails the run at
+      once, unless the step accepts its code.
+    - check stops the run quietly when a condition does not hold.
+    - A step with if is skipped when its conditions do not all hold; the run goes on.
+    - wait waits for the first matching event of the ones listed (its result), at most its timeout:
+      then the run fails.
+    - delay waits that long, then the run goes on.
+    - notify sends a notification to the owner's phone, once.
+    - A run that fails notifies the owner ("Automation failed"), unless its rule says not to.
+
+  Background:
+    Given the services publish "activities.activity.*, wornways.video.rendered, wornways.render.failed"
+    And the services offer "activities_get" with the inputs "id: ID!"
+    And the services offer the writing tool "wornways_render" with the inputs "preset: String, activityIds: [ID!], title: String"
+    And the tool "activities_get" answers:
+      """
+      activity: { id: a1, name: Morning ride, sport: cycling, startedAt: "2026-12-15T06:00:00Z" }
+      """
+
+  Scenario: A step uses an earlier step's result
+    Given the owner has the rule "Render new activities":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: activity
+          call: activities_get
+          inputs: { id: "{{ trigger.data.id }}" }
+        - call: wornways_render
+          inputs:
+            preset: highlight
+            activityIds: ["{{ steps.activity.activity.id }}"]
+            title: "{{ steps.activity.activity.name }} ({{ steps.activity.activity.sport }})"
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then "wornways_render" was called with:
+      """
+      preset: highlight
+      activityIds: [a1]
+      title: Morning ride (cycling)
+      """
+    And the run succeeded
+
+  Scenario: A check that does not hold stops the run quietly
+    Given the owner has the rule "Only rides":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: activity
+          call: activities_get
+          inputs: { id: "{{ trigger.data.id }}" }
+        - check:
+            - { value: "{{ steps.activity.activity.sport }}", in: [running, walking] }
+        - call: wornways_render
+          inputs: { preset: highlight }
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then the run is stopped
+    And "wornways_render" was not called
+    And the owner is not notified
+
+  Scenario: A check of time: within the last hours
+    Given it is "2026-12-15T08:00:00Z"
+    And the owner has the rule "Recent only":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: activity
+          call: activities_get
+          inputs: { id: "{{ trigger.data.id }}" }
+        - check:
+            - { value: "{{ steps.activity.activity.startedAt }}", within: 1h }
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then the run is stopped
+
+  Scenario: A step whose if does not hold is skipped
+    Given the owner has the rule "Notify runs":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: activity
+          call: activities_get
+          inputs: { id: "{{ trigger.data.id }}" }
+        - id: running
+          if: { value: "{{ steps.activity.activity.sport }}", equals: running }
+          notify: { title: A run }
+        - notify: { title: "New: {{ steps.activity.activity.name }}" }
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then the step "running" is skipped
+    And the owner is notified "New: Morning ride"
+    And the owner is notified only once
+    And the run succeeded
+
+  Scenario: A wait ends with the event that matches, and gives it
+    Given the tool "wornways_render" answers:
+      """
+      renderVideo: { render: { id: r1 } }
+      """
+    And the owner has the rule "Highlight":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: render
+          call: wornways_render
+          inputs: { preset: highlight }
+        - id: done
+          wait:
+            - event: wornways.video.rendered
+              match: { data.jobId: "{{ steps.render.renderVideo.render.id }}" }
+          timeout: 2h
+        - notify: { title: Ready, link: "/videos?video={{ steps.done.data.id }}" }
+      """
+    And the event "activities.activity.imported" arrived with:
+      """
+      id: a1
+      """
+    When the event "wornways.video.rendered" arrives with:
+      """
+      id: v0
+      jobId: r0
+      """
+    Then the run is waiting
+    When the event "wornways.video.rendered" arrives with:
+      """
+      id: v1
+      jobId: r1
+      """
+    Then the run succeeded
+    And the notification "Ready" links to "/videos?video=v1"
+
+  Scenario: A wait that sees no matching event in time fails the run
+    Given the tool "wornways_render" answers:
+      """
+      renderVideo: { render: { id: r1 } }
+      """
+    And the owner has the rule "Highlight":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: render
+          call: wornways_render
+          inputs: { preset: highlight }
+        - id: done
+          wait: { event: wornways.video.rendered, match: { data.jobId: "{{ steps.render.renderVideo.render.id }}" } }
+          timeout: 2h
+      """
+    And the event "activities.activity.imported" arrived with:
+      """
+      id: a1
+      """
+    When 3 hours pass
+    Then the run failed: "Step done: no matching event within 2h."
+    And the owner is notified "Automation failed": "Highlight: Step done: no matching event within 2h."
+
+  Scenario: A delay waits, then the run goes on
+    Given the owner has the rule "Later":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - delay: 2d
+        - notify: { title: Two days later }
+      """
+    And the event "activities.activity.imported" arrived with:
+      """
+      id: a1
+      """
+    When 1 days pass
+    Then the run is waiting
+    And the owner is not notified
+    When 1 days pass
+    Then the run succeeded
+    And the owner is notified "Two days later"
+
+  Scenario: A call that cannot be run is tried again, then the run fails
+    Given the tool "wornways_render" cannot be run
+    And the owner has the rule "Render":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: render
+          call: wornways_render
+          inputs: { preset: highlight }
+      """
+    And the event "activities.activity.imported" arrived with:
+      """
+      id: a1
+      """
+    When 1 minutes pass
+    Then "wornways_render" was called 2 times
+    When 5 minutes pass
+    Then "wornways_render" was called 3 times
+    And the run is waiting
+    When 25 minutes pass
+    Then "wornways_render" was called 4 times
+    And the run failed: "Step render failed 4 times: wornways could not be reached"
+    And the owner is notified "Automation failed"
+    And the notification "Automation failed" links to its run
+
+  Scenario: A call that works on its second try goes on
+    Given the tool "wornways_render" cannot be run once
+    And the owner has the rule "Render":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: render
+          call: wornways_render
+          inputs: { preset: highlight }
+      """
+    And the event "activities.activity.imported" arrived with:
+      """
+      id: a1
+      """
+    When 1 minutes pass
+    Then the run succeeded
+    And the step "render" was tried 2 times
+
+  Scenario: A userError fails the run at once
+    Given the tool "wornways_render" answers the userError "NOT_IN_LIBRARY"
+    And the owner has the rule "Render":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: render
+          call: wornways_render
+          inputs: { preset: highlight }
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then the run failed: "Step render: NOT_IN_LIBRARY: refused"
+    And "wornways_render" was called 1 times
+
+  Scenario: A userError the step accepts counts as done
+    Given the services offer the destructive tool "wornways_delete_video" with the inputs "id: ID!"
+    And the tool "wornways_delete_video" answers the userError "NOT_FOUND"
+    And the owner has the rule "Clean up":
+      """
+      trigger: { event: wornways.video.rendered }
+      steps:
+        - call: wornways_delete_video
+          inputs: { id: "{{ trigger.data.id }}" }
+          allowDestructive: true
+          acceptErrors: [NOT_FOUND]
+      """
+    When the event "wornways.video.rendered" arrives with:
+      """
+      id: v1
+      """
+    Then the run succeeded
+
+  Scenario: A rule that does not notify of failures stays quiet
+    Given the tool "wornways_render" answers the userError "INVALID"
+    And the owner has the rule "Quiet", not notifying failures:
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - { id: render, call: wornways_render, inputs: { preset: highlight } }
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then the run is failed
+    And the owner is not notified
+
+  Scenario: A tool no longer offered fails its step
+    Given the owner has the rule "Render":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - { id: render, call: wornways_render, inputs: { preset: highlight } }
+      """
+    And the services no longer offer "wornways_render"
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then the run failed: "Step render: No service offers the tool wornways_render any more."

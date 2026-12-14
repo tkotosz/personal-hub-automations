@@ -1,0 +1,205 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@shareable"])
+
+"Point in time, UTC, ISO 8601 with milliseconds."
+scalar DateTime
+
+"Any JSON value: a rule's document, a step's inputs and result, an event's data."
+scalar JSON
+
+"""
+A rule of the owner's: "when this happens, do that". Its document has a `trigger` (an event type,
+a schedule, or by hand only) and `steps` (call, check, wait, delay, notify); see the automations
+service's README for the document's shape.
+"""
+type AutomationRule @key(fields: "id") {
+  id: ID!
+  name: String!
+  "The trigger and the steps, as written (JSON; the admin app shows and edits it as YAML)."
+  document: JSON!
+  "What starts it: EVENT, SCHEDULE or MANUAL (by hand only)."
+  triggerKind: AutomationTriggerKind!
+  "The event type it starts on (trigger.event), for an EVENT rule."
+  triggerEvent: String
+  "On: it starts on its trigger. Off: only by hand."
+  enabled: Boolean!
+  "Why it turned itself off (it started too often within an hour); null when not paused."
+  pausedReason: String
+  "Whether a run that fails for good notifies the owner."
+  notifyOnFailure: Boolean!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  "Its runs, newest first."
+  runs(first: Int, after: String): AutomationRunConnection!
+}
+
+enum AutomationTriggerKind {
+  EVENT
+  SCHEDULE
+  MANUAL
+}
+
+type AutomationRuleConnection {
+  nodes: [AutomationRule!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+"""
+One start of a rule: what started it, where it is, what each step did. Runs are kept 30 days after
+they end.
+"""
+type AutomationRun @key(fields: "id") {
+  id: ID!
+  ruleId: ID!
+  "The rule's name when the run started."
+  ruleName: String!
+  "The rule, null once deleted."
+  rule: AutomationRule
+  "What started it: `kind` (event, schedule, manual) and its values (an event's type, id, subject, data; a run by hand's inputs)."
+  trigger: JSON!
+  status: AutomationRunStatus!
+  "Every step started so far, in order."
+  steps: [AutomationRunStep!]!
+  "The events it waits for ({ event, match }), while WAITING for one."
+  waitingFor: JSON!
+  "When its wait ends: a delay over, a retry due, a wait timed out."
+  resumeAt: DateTime
+  startedAt: DateTime!
+  finishedAt: DateTime
+  "Why it failed, was cancelled or timed out."
+  error: String
+}
+
+enum AutomationRunStatus {
+  RUNNING
+  WAITING
+  SUCCEEDED
+  STOPPED
+  FAILED
+  CANCELLED
+  TIMED_OUT
+}
+
+type AutomationRunStep {
+  "The step's id in the rule (`steps.<id>` in references)."
+  id: String!
+  "call, check, wait, delay or notify."
+  kind: String!
+  status: AutomationStepStatus!
+  "What it was given, its references resolved (a call's inputs, a notification, a wait's events)."
+  inputs: JSON
+  "What it gave: a call's data, the event a wait saw, a check's answer."
+  result: JSON
+  error: String
+  "How many times it was tried (calls are tried again after 1, 5 and 25 minutes)."
+  attempts: Int!
+  startedAt: DateTime!
+  finishedAt: DateTime
+}
+
+enum AutomationStepStatus {
+  DONE
+  SKIPPED
+  WAITING
+  STOPPED
+  FAILED
+}
+
+type AutomationRunConnection {
+  nodes: [AutomationRun!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+"What rules can use: the services' tool operations (call steps) and the event types they publish."
+type AutomationCatalog {
+  tools: [AutomationTool!]!
+  "The services' published event types, as their labels list them (`wornways.video.rendered`, `activities.activity.*`)."
+  events: [String!]!
+}
+
+type AutomationTool {
+  "The name a call step uses (wornways_render)."
+  name: String!
+  service: String!
+  description: String!
+  inputs: [AutomationToolInput!]!
+  "A mutation (it changes something)."
+  writes: Boolean!
+  "It deletes or cannot be taken back: a call step needs allowDestructive: true."
+  destructive: Boolean!
+}
+
+type AutomationToolInput {
+  name: String!
+  "Its GraphQL type (ID!, [String!], Int)."
+  type: String!
+  required: Boolean!
+}
+
+type PageInfo @shareable {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type UserError @shareable {
+  path: [String!]
+  code: String!
+  message: String!
+}
+
+type Query {
+  "The rules, by name."
+  automationRules(first: Int, after: String): AutomationRuleConnection!
+  automationRule(id: ID!): AutomationRule
+  "The runs, newest first: of one rule or every rule's, in one state or any."
+  automationRuns(ruleId: ID, status: AutomationRunStatus, first: Int, after: String): AutomationRunConnection!
+  automationRun(id: ID!): AutomationRun
+  automationCatalog: AutomationCatalog!
+}
+
+input CreateAutomationRuleInput {
+  name: String!
+  document: JSON!
+  "Default true."
+  notifyOnFailure: Boolean
+}
+
+input UpdateAutomationRuleInput {
+  id: ID!
+  name: String!
+  document: JSON!
+  "Kept as it was when left out."
+  notifyOnFailure: Boolean
+}
+
+input RunAutomationRuleInput {
+  id: ID!
+  "The run's inputs (`trigger.inputs`; for an event rule also `trigger.data`, so it can be tried with made-up data)."
+  inputs: JSON
+}
+
+type AutomationRulePayload {
+  rule: AutomationRule
+  userErrors: [UserError!]!
+}
+
+type AutomationRunPayload {
+  run: AutomationRun
+  userErrors: [UserError!]!
+}
+
+type Mutation {
+  "A new rule, on. Its document is checked against the catalog: each problem is a userError at its place."
+  createAutomationRule(input: CreateAutomationRuleInput!): AutomationRulePayload!
+  "A rule's name and document replaced (checked as on create); on or off as it was."
+  updateAutomationRule(input: UpdateAutomationRuleInput!): AutomationRulePayload!
+  "On: it starts on its trigger again (a pause cleared)."
+  enableAutomationRule(id: ID!): AutomationRulePayload!
+  "Off: it no longer starts on its trigger; its unfinished runs are cancelled."
+  disableAutomationRule(id: ID!): AutomationRulePayload!
+  "Deleted for good; its unfinished runs are cancelled, its runs kept for their 30 days."
+  deleteAutomationRule(id: ID!): AutomationRulePayload!
+  "Runs a rule now (on or off), with inputs; the run goes on in the background."
+  runAutomationRule(input: RunAutomationRuleInput!): AutomationRunPayload!
+}

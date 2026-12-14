@@ -1,0 +1,63 @@
+# The story highlight (personal-hub plans: activity-story-highlight, automations point 8): a
+# 15-second highlight in story size for every new activity that started within the last 48 hours
+# and has a track; a notification when it is ready (or failed); the video deleted two days later
+# (one deleted already, after it was shared from the admin app, counts as done).
+#
+# Paste it into the admin app's rule editor (name "Story highlight"), or have Claude create it with
+# automations_create_rule.
+trigger:
+  event: activities.activity.imported
+steps:
+  - id: activity
+    call: activities_get
+    inputs: { id: "{{ trigger.data.id }}" }
+  - id: recent
+    check:
+      - { value: "{{ steps.activity.activity.startedAt }}", within: 48h }
+  - id: track
+    call: activities_track
+    inputs: { id: "{{ trigger.data.id }}", maxPoints: 2 }
+  - id: hasTrack
+    check:
+      - { value: "{{ steps.track.activity.track.points }}", exists: true }
+  - id: render
+    call: wornways_render
+    inputs:
+      preset: highlight
+      size: story
+      activityIds: ["{{ trigger.data.id }}"]
+      title: "{{ steps.activity.activity.name }}"
+      automatic: true
+  - id: done
+    wait:
+      - event: wornways.video.rendered
+        match: { data.jobId: "{{ steps.render.renderVideo.render.id }}" }
+      - event: wornways.render.failed
+        match: { data.id: "{{ steps.render.renderVideo.render.id }}" }
+    timeout: 6h
+  - id: ready
+    if: { value: "{{ steps.done.type }}", equals: wornways.video.rendered }
+    notify:
+      title: Highlight ready
+      text: "{{ steps.activity.activity.name }}"
+      link: "/videos?video={{ steps.done.data.id }}"
+  - id: why
+    if: { value: "{{ steps.done.type }}", equals: wornways.render.failed }
+    call: wornways_render_status
+    inputs: { id: "{{ steps.render.renderVideo.render.id }}" }
+  - id: failed
+    if: { value: "{{ steps.done.type }}", equals: wornways.render.failed }
+    notify:
+      title: Highlight failed
+      text: "{{ steps.activity.activity.name }}: {{ steps.why.render.error }}"
+      link: /videos
+  - id: rendered
+    check:
+      - { value: "{{ steps.done.type }}", equals: wornways.video.rendered }
+  - id: keep
+    delay: 2d
+  - id: delete
+    call: wornways_delete_video
+    inputs: { id: "{{ steps.done.data.id }}" }
+    allowDestructive: true
+    acceptErrors: [NOT_FOUND]

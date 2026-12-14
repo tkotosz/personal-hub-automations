@@ -1,0 +1,23 @@
+#!/usr/bin/env sh
+# Makes a new service from this starter: replaces the name `starter` (and `Starter` in GraphQL
+# type names) with the new service's, in the files that carry it. Run once, in a copy:
+#
+#   cp -r personal-hub-turnout-starter personal-hub-<name> && cd personal-hub-<name>
+#   rm -rf .git .env.docker vendor && git init -b main
+#   bin/rename <name>          # a-z, 0-9; for example notifier
+#
+# Then replace the example (the notes: src/Domain, src/Application, migrations/001-notes.sql,
+# schema/admin.graphql, mcp-tools/admin.graphql, features/, tests/) with the service's own.
+set -eu
+cd "$(dirname "$0")/.."
+name=${1:?usage: bin/rename <name>}
+case $name in [a-z]*) ;; *) echo "The name starts with a-z." >&2; exit 1;; esac
+case $name in *[!a-z0-9]*) echo "The name may contain only a-z and 0-9." >&2; exit 1;; esac
+title=$(printf '%s' "$name" | cut -c1 | tr a-z A-Z)$(printf '%s' "$name" | cut -c2-)
+files=$(grep -rlI -e starter -e Starter \
+  --exclude-dir=vendor --exclude-dir=.git --exclude-dir=var --exclude=rename --exclude=composer.lock .)
+for file in $files; do
+  sed -i -e "s/personal-hub-starter/personal-hub-$name/g" -e "s/starter/$name/g" -e "s/Starter/$title/g" "$file"
+done
+echo "Renamed to $name in:"; printf '  %s\n' $files
+echo "composer.lock still names tkotosz/personal-hub-starter: run composer update --lock."
