@@ -7,6 +7,8 @@ Feature: Rules start on events
     - An event starts every rule that is on and starts on its type; a rule that is off does not start.
     - A rule starts at most once for an event, however often the event is delivered.
     - The event is what the run knows as trigger: its type, id, subject and data.
+    - A rule never starts on the end of one of its own runs (automations.run.finished), or it would
+      start again after every run.
     - An event also ends the waits it matches (see Run a rule's steps).
 
   Background:
@@ -59,3 +61,21 @@ Feature: Rules start on events
       """
     And the event "activities.activity.imported" arrives again
     Then the rule "Read new activities" ran 1 time
+
+  Scenario: A rule that starts on runs' ends does not start on its own
+    Given the services publish "activities.activity.*, automations.run.*"
+    And the owner has the rule "After any run":
+      """
+      trigger: { event: automations.run.finished }
+      steps:
+        - notify: { title: "A run ended: {{ trigger.data.status }}" }
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then the rule "After any run" ran 0 times
+    When the end of the run of "Read new activities" arrives
+    Then the rule "After any run" ran 1 time
+    When the end of the run of "After any run" arrives
+    Then the rule "After any run" ran 1 time
