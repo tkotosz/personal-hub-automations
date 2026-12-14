@@ -50,6 +50,10 @@ ssh_ "set -e; mkdir -p /opt/services/$name
     /opt/personal-hub/bin/add-service $name /opt/services/$name/.env --acts-for-owner
   fi" </dev/null
 
+# The catalog folder compose.yaml mounts, made by the deploy user before the first start (Docker
+# would make it as root, and bin/compose-schema could not write into it).
+ssh_ "mkdir -p /opt/personal-hub/var/catalog/tools" </dev/null
+
 git show "$commit:compose.yaml" | ssh_ "cat > /opt/services/$name/compose.yaml"
 ssh_ "set -e; cd /opt/services/$name
   sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=$commit/' .env

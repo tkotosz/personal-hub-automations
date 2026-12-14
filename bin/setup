@@ -8,6 +8,9 @@ platform=${PLATFORM_DIR:-../personal-hub}
 if [ ! -f "$platform/bin/add-service" ]; then
   echo "personal-hub not found at $platform (set PLATFORM_DIR)." >&2; exit 1
 fi
+# The catalog folder compose.yaml mounts: made here, so Docker does not make it (as root, which
+# would keep bin/compose-schema from writing into it).
+mkdir -p "$platform/var/catalog/tools"
 if [ -f .env.docker ]; then exit 0; fi
 cp .env.docker.example .env.docker
 "$platform/bin/add-service" automations "$PWD/.env.docker" --acts-for-owner

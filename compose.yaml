@@ -18,11 +18,6 @@ x-environment: &environment
   DATABASE_URL: ${DATABASE_URL}
   MESSAGE_BROKER_URL: ${MESSAGE_BROKER_URL}
   OWNER_TOKEN: ${OWNER_TOKEN}
-
-# personal-hub's var/catalog/ (bin/compose-schema writes it): which services run, the events they
-# publish and their tool files. Read-only. PLATFORM_DIR is /opt/personal-hub on the server.
-x-catalog: &catalog
-  - ${PLATFORM_DIR:-../personal-hub}/var/catalog:/catalog:ro
   OTEL_PHP_AUTOLOAD_ENABLED: "true"
   OTEL_SERVICE_NAME: automations
   OTEL_TRACES_EXPORTER: otlp
@@ -31,6 +26,11 @@ x-catalog: &catalog
   OTEL_EXPORTER_OTLP_PROTOCOL: http/json
   OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry-collector:4318
   OTEL_PROPAGATORS: tracecontext
+
+# personal-hub's var/catalog/ (bin/compose-schema writes it): which services run, the events they
+# publish and their tool files. Read-only. PLATFORM_DIR is /opt/personal-hub on the server.
+x-catalog: &catalog
+  - ${PLATFORM_DIR:-../personal-hub}/var/catalog:/catalog:ro
 
 services:
   # Runs the migrations and declares its queue, then exits; the service starts after it.

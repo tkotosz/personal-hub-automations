@@ -3,6 +3,8 @@
 export HOST_UID := $(shell id -u)
 export HOST_GID := $(shell id -g)
 PLATFORM_DIR ?= ../personal-hub
+# compose.yaml mounts its var/catalog/
+export PLATFORM_DIR
 COMPOSE := docker compose --env-file .env.docker
 DEV := docker compose -f compose.dev.yaml
 RUN := $(DEV) run --rm --no-TTY

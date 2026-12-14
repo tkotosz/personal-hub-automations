@@ -81,6 +81,6 @@ query AutomationsGetRun($id: ID!)
 @mcpTool(name: "automations_get_run", description: "One run in full: what started it (trigger), its status and error, what it waits for, and every step's inputs, result, error and tries.") {
   automationRun(id: $id) {
     id ruleId ruleName trigger status error waitingFor resumeAt startedAt finishedAt
-    steps { id kind status inputs result error attempts startedAt finishedAt }
+    steps { stepId kind status inputs result error attempts startedAt finishedAt }
   }
 }

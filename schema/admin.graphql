@@ -82,7 +82,7 @@ enum AutomationRunStatus {
 
 type AutomationRunStep {
   "The step's id in the rule (`steps.<id>` in references)."
-  id: String!
+  stepId: String!
   "call, check, wait, delay or notify."
   kind: String!
   status: AutomationStepStatus!

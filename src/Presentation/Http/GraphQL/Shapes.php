@@ -48,7 +48,7 @@ final readonly class Shapes
             'trigger' => $run->trigger,
             'status' => $run->status->value,
             'steps' => array_map(static fn (StepRecord $step): array => [
-                'id' => $step->id,
+                'stepId' => $step->id,
                 'kind' => $step->kind,
                 'status' => $step->status->value,
                 'inputs' => $step->inputs,
