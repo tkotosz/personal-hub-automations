@@ -35,7 +35,8 @@ use function Safe\json_encode;
  * the step at hand. A call that could not be run is tried again after 1, 5 and 25 minutes, then
  * the run fails; a userError fails it at once (unless the step accepts its code). A run that
  * fails or times out notifies the owner when its rule says so (on by default); every end is
- * announced (`automations.run.finished`).
+ * announced (`automations.run.finished`). A run that passes its rule's first check counts toward
+ * the rule's limit then (RuleLimit): a rule past it pauses itself, and the run is cancelled.
  */
 final readonly class RunSteps
 {
@@ -48,6 +49,7 @@ final readonly class RunSteps
         private Catalog $catalog,
         private Services $services,
         private Announcements $announcements,
+        private RuleLimit $limit,
     ) {
     }
 
@@ -171,6 +173,17 @@ final readonly class RunSteps
             $now,
             $now,
         ));
+        if ($holds && $run->countedAt === null) {
+            // past the rule's first check: the run counts toward its limit now, unless the rule
+            // reached it (then it pauses itself, and this run goes no further)
+            if ($this->limit->reached($rule, $now)) {
+                $this->end($run, $rule, RunStatus::Cancelled, $now, 'Its rule paused itself: it ran '
+                    . Run::MAX_STARTS_PER_HOUR . ' times within an hour.');
+
+                return;
+            }
+            $run->counts($now);
+        }
         if ($holds) {
             $run->moveOn();
         } else {

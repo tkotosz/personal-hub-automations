@@ -139,8 +139,15 @@ final class RulesAndRunsTest extends TestCase
             array_map(static fn (Run $r): string => $r->id, $runs->waitingFor('wornways.video.rendered')),
         );
         self::assertSame([], $runs->waitingFor('wornways.render.failed'));
-        self::assertSame(2, $runs->startedSince($rule->id, $at));
-        self::assertSame(0, $runs->startedSince($rule->id, new DateTimeImmutable('2026-12-15T08:00:01Z')));
+        self::assertSame(2, $runs->countedSince($rule->id, $at), 'a rule without a check: counted from the start');
+        self::assertSame(0, $runs->countedSince($rule->id, new DateTimeImmutable('2026-12-15T08:00:01Z')));
+        $kept->counts(new DateTimeImmutable('2026-12-15T09:00:00.000Z'));
+        $runs->save($kept);
+        self::assertSame(
+            '2026-12-15T08:00:00',
+            $runs->get($run->id)?->countedAt?->format('Y-m-d\TH:i:s'),
+            'counting once: the first time stays',
+        );
     }
 
     /** @param Closure(): array{Rules&ListedRules, Runs&ListedRuns} $adapters */

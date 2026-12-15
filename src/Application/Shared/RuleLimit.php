@@ -1,0 +1,59 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Shared;
+
+use App\Domain\Announcements;
+use App\Domain\Duration;
+use App\Domain\Notification;
+use App\Domain\Rule;
+use App\Domain\Rules;
+use App\Domain\Run;
+use App\Domain\Runs;
+use App\Domain\Urgency;
+use DateTimeImmutable;
+use RuntimeException;
+
+/**
+ * The limit that keeps a rule from running in a loop: a rule whose runs counted 20 times within the
+ * last hour (Run::MAX_STARTS_PER_HOUR) pauses itself, and the owner is notified once. Checked when
+ * a run would count: at its start when the rule has no check, otherwise when it passes the first.
+ */
+final readonly class RuleLimit
+{
+    public function __construct(private Rules $rules, private Runs $runs, private Announcements $announcements)
+    {
+    }
+
+    /**
+     * Whether the rule reached its limit; when it did, it is paused now (once) and the owner notified.
+     *
+     * @throws RuntimeException a store is down
+     */
+    public function reached(Rule $rule, DateTimeImmutable $now): bool
+    {
+        $hourAgo = Duration::seconds(3600)->before($now);
+        if ($this->runs->countedSince($rule->id, $hourAgo) < Run::MAX_STARTS_PER_HOUR) {
+            return false;
+        }
+        if ($rule->enabled) {
+            $rule->pause(
+                'Ran ' . Run::MAX_STARTS_PER_HOUR . ' times within an hour: paused, so it cannot run in a loop.',
+                $now,
+            );
+            $this->rules->save($rule);
+            $this->announcements->notify(new Notification(
+                $rule->id,
+                "rule-paused:{$rule->id}:{$now->format('Y-m-d\TH:i')}",
+                'Automation paused',
+                "$rule->name ran " . Run::MAX_STARTS_PER_HOUR
+                . ' times within an hour, so it was turned off. Turn it on again once it is fixed.',
+                "/automations?rule={$rule->id}",
+                Urgency::Normal,
+            ));
+        }
+
+        return true;
+    }
+}
