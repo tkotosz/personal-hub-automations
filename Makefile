@@ -9,7 +9,7 @@ COMPOSE := docker compose --env-file .env.docker
 DEV := docker compose -f compose.dev.yaml
 RUN := $(DEV) run --rm --no-TTY
 
-.PHONY: setup up down logs test lint check dev-down
+.PHONY: setup up down logs test lint check dev-down deploy
 
 setup: ## Create .env.docker with the service's database and broker user (in the running platform)
 	PLATFORM_DIR=$(PLATFORM_DIR) bin/setup
@@ -36,3 +36,6 @@ check: test lint
 
 dev-down: ## Stop the standalone PostgreSQL
 	$(DEV) --profile tools down -v
+
+deploy: ## Deploy the latest main commit to the server once its image is on Docker Hub
+	PLATFORM_DIR=$(PLATFORM_DIR) bin/deploy
