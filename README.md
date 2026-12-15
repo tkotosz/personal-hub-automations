@@ -108,6 +108,32 @@ make down
 
 In personal-hub, `make contract-verify` checks it with the other services.
 
+## Failed runs
+
+Turnout's runs, not a rule's: a run where a step threw (a request, a command, a use case run from
+a resolver, the event handler or the worker) is kept as a file in `var/traces/`, on the volume
+`automations-traces` (`compose.yaml`; it lasts across deploys, in `/opt/services/automations` on
+the server too). Only the failed runs, without values (requests and data may be personal): what
+ran, on which rail, how long, and what threw where. At most 200 a pipeline, the oldest removed
+first. The tests keep none.
+
+The log line of a step that threw names its run (`runId` beside `traceId`); so does its span in
+the monitoring (`turnout.run_id`): every run and each of its stages is a span
+(`tkotosz/turnout-opentelemetry`), nested in the request's or the event's span. The run's file is
+`var/traces/<pipeline>/<runId>.json`, its pipeline's document in `var/traces/_pipelines/`.
+
+To replay one, copy the pipeline's folder and `_pipelines/` from the server (personal-hub's
+`bin/run-fetch <service> <run id>` copies them into its `var/runs/<service>/`), then, here, on
+the host:
+
+```sh
+vendor/bin/turnout view --traces ../personal-hub/var/runs/automations   # on boards, in the browser
+vendor/bin/turnout run <run id> --traces ../personal-hub/var/runs/automations   # as text
+```
+
+Locally (`make up`) the runs stay in the local volume: `docker compose --env-file .env.docker exec
+automations vendor/bin/turnout runs --failed`.
+
 ## Layout and tests
 
 As the Turnout skeleton (see `AGENTS.md`): `src/Domain/` (rules, documents and their check,
@@ -118,4 +144,4 @@ outbox), and the ways in: `src/Presentation/Http/`, `src/Presentation/Cli/` (`db
 `worker:run`) and `src/Presentation/Events/`. Tests: the business rules as scenarios in
 `features/` (Behat, the story highlight rule end to end included), `tests/Unit/`, `tests/Ports/`,
 `tests/Contract/` (in memory and PostgreSQL), `tests/Adapters/` (the catalog files and the HTTP
-calls), `tests/EndToEnd/`.
+calls), `tests/EndToEnd/`; the layers and the conventions in `tests/Architecture/`.

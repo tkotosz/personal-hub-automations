@@ -6,6 +6,10 @@ x-logging: &logging
   driver: json-file
   options: { max-size: 10m, max-file: "3" }
 
+# The runs where something broke, kept to replay (README "Failed runs"): every container of the
+# service writes them to the same volume, which lasts across deploys.
+x-traces: &traces automations-traces:/app/var/traces
+
 x-environment: &environment
   APP_ENV: prod
   SERVICE_NAME: automations
@@ -29,8 +33,7 @@ x-environment: &environment
 
 # personal-hub's var/catalog/ (bin/compose-schema writes it): which services run, the events they
 # publish and their tool files. Read-only. PLATFORM_DIR is /opt/personal-hub on the server.
-x-catalog: &catalog
-  - ${PLATFORM_DIR:-../personal-hub}/var/catalog:/catalog:ro
+x-catalog: &catalog ${PLATFORM_DIR:-../personal-hub}/var/catalog:/catalog:ro
 
 services:
   # Runs the migrations and declares its queue, then exits; the service starts after it.
@@ -42,6 +45,7 @@ services:
     healthcheck: { disable: true }
     # Scratch space in memory (personal-hub contract: temporary files).
     tmpfs: [/tmp]
+    volumes: [*traces]
     logging: *logging
 
   automations:
@@ -63,9 +67,11 @@ services:
       personal-hub.events.publishes: automations.notification.requested, automations.run.finished
       personal-hub.events.consumes: "*.*.*"
       personal-hub.description: "Rules that react to the hub's events and call the services' tools"
+      # Its volumes besides automations-cache (personal-hub contract: temporary files).
+      personal-hub.writable-volumes: automations-traces
     depends_on:
       automations-migrate: { condition: service_completed_successfully }
-    volumes: *catalog
+    volumes: [*catalog, *traces]
     tmpfs: [/tmp]
     logging: *logging
 
@@ -82,9 +88,12 @@ services:
     healthcheck: { disable: true }
     depends_on:
       automations-migrate: { condition: service_completed_successfully }
-    volumes: *catalog
+    volumes: [*catalog, *traces]
     tmpfs: [/tmp]
     logging: *logging
+
+volumes:
+  automations-traces:
 
 networks:
   default:

@@ -16,6 +16,8 @@ use Turnout\Pipeline\Pipeline;
  * `worker:run`: what the `-worker` container runs: rounds of sending the outbox and handling the
  * events waiting, until stopped (Ctrl+C, or SIGTERM: exit code 143). Its rounds are logged, not
  * written: the container's log lines are JSON.
+ *
+ * @implements AnswersQuestions<WorkerInput>
  */
 #[Command('worker:run', 'Sends the outbox and handles waiting events, round after round, until stopped')]
 final readonly class WorkerCommand implements AnswersQuestions
@@ -28,7 +30,7 @@ final readonly class WorkerCommand implements AnswersQuestions
             ->pipeError(SomethingBroke::class);
     }
 
-    public function answers(Terminal $terminal): array
+    public function answers(Terminal $terminal, object $input): array
     {
         return [Answer::to(Round::class, static fn (Round $round): null => null)];
     }
