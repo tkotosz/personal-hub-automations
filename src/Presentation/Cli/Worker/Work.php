@@ -14,6 +14,7 @@ use App\Application\StartScheduled\StartScheduled;
 use App\Presentation\Events\HandleEvent;
 use App\Presentation\Events\Subscriptions;
 use Generator;
+use OpenTelemetry\Context\Context;
 use PDO;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -62,12 +63,11 @@ final readonly class Work
         $day = '';
         for ($round = 1;; ++$round) {
             $now = $this->clock->now();
-            if ($now->format('Y-m-d H:i') !== $minute) {
-                $minute = $now->format('Y-m-d H:i');
-                $this->scheduled($now->format('Y-m-d') !== $day);
-                $day = $now->format('Y-m-d');
-            }
-            $result = $this->round($relay, $consumer);
+            $scheduledDue = $now->format('Y-m-d H:i') !== $minute;
+            $newDay = $now->format('Y-m-d') !== $day;
+            $minute = $now->format('Y-m-d H:i');
+            $day = $now->format('Y-m-d');
+            $result = $this->round($relay, $consumer, $scheduledDue, $newDay);
             if ($result === null && $failed->oneMore()) {
                 $this->logger->error('Worker rounds failed in a row: stopping, to start again with new connections', [
                     'rounds' => $failed->inARow(),
@@ -114,10 +114,34 @@ final readonly class Work
     }
 
     /**
+     * A round on the root context: the scheduled jobs when due, then the events, the runs and the
+     * outbox. Its spans (the use cases' runs, the outbox's queries, an event's consumer span) start
+     * traces of their own, and its log lines name no trace. The worker's run has a span too (the
+     * container's Observer), open as long as the worker runs: a round inside it would make the
+     * worker's whole life one trace.
+     *
      * @return array{int, int}|null how many events it sent, and events and runs it handled; null when the
      *     round failed
      */
-    private function round(OutboxRelay $relay, AmqpConsumer $consumer): ?array
+    private function round(OutboxRelay $relay, AmqpConsumer $consumer, bool $scheduledDue, bool $newDay): ?array
+    {
+        $scope = Context::getRoot()->activate();
+        try {
+            if ($scheduledDue) {
+                $this->scheduled($newDay);
+            }
+
+            return $this->takeAndSend($relay, $consumer);
+        } finally {
+            $scope->detach();
+        }
+    }
+
+    /**
+     * @return array{int, int}|null how many events it sent, and events and runs it handled; null when the
+     *     round failed
+     */
+    private function takeAndSend(OutboxRelay $relay, AmqpConsumer $consumer): ?array
     {
         try {
             $handled = $consumer->receive($this->handle, 100);

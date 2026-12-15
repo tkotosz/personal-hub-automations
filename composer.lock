@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "123e0c615ec38a2250d52dad439ac73b",
+    "content-hash": "1b8bf28605902ac7ceb6ec8bfbbaa6c0",
     "packages": [
         {
             "name": "brick/math",
@@ -3434,16 +3434,16 @@
         },
         {
             "name": "tkotosz/turnout",
-            "version": "0.3.0",
+            "version": "0.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/tkotosz/turnout.git",
-                "reference": "e725bbd4d9ee039289e844d74e01830e714e821b"
+                "reference": "f97c33bd25f7cf39b005d8d64b8311c2bb90f022"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tkotosz/turnout/zipball/e725bbd4d9ee039289e844d74e01830e714e821b",
-                "reference": "e725bbd4d9ee039289e844d74e01830e714e821b",
+                "url": "https://api.github.com/repos/tkotosz/turnout/zipball/f97c33bd25f7cf39b005d8d64b8311c2bb90f022",
+                "reference": "f97c33bd25f7cf39b005d8d64b8311c2bb90f022",
                 "shasum": ""
             },
             "require": {
@@ -3462,7 +3462,7 @@
                 "symfony/dotenv": "^8.0",
                 "tkotosz/container": "^1.0",
                 "tkotosz/no-throw": "^1.0",
-                "tkotosz/turnout-pipeline": "^0.4",
+                "tkotosz/turnout-pipeline": "^0.5",
                 "tkotosz/types": "^1.0"
             },
             "require-dev": {
@@ -3474,7 +3474,7 @@
                 "squizlabs/php_codesniffer": "^4.0",
                 "tkotosz/turnout-phpstan": "^0.4",
                 "tkotosz/turnout-schemas": "^0.2",
-                "tkotosz/turnout-viewer": "^0.1"
+                "tkotosz/turnout-viewer": "^0.2"
             },
             "suggest": {
                 "nyholm/psr7": "A PSR-7/17 implementation, found by php-http/discovery (or guzzlehttp/psr7, laminas/laminas-diactoros)",
@@ -3493,26 +3493,92 @@
             "license": [
                 "MIT"
             ],
-            "description": "A web framework on Turnout's typed two-track pipelines: an application as one pipeline from request to response, console commands as pipelines (Symfony Console) and command-line applications of their own, a kernel and a container for projects, and its tools: serve, export, and view (with tkotosz/turnout-viewer)",
+            "description": "A web framework on Turnout's typed two-track pipelines: an application as one pipeline from request to response, console commands as pipelines (Symfony Console) and command-line applications of their own, a kernel and a container for projects, and its tools: serve, export, view (with tkotosz/turnout-viewer), and map, runs and run, the application and its runs as text",
             "support": {
                 "issues": "https://github.com/tkotosz/turnout/issues",
-                "source": "https://github.com/tkotosz/turnout/tree/0.3.0"
+                "source": "https://github.com/tkotosz/turnout/tree/0.6.0"
             },
-            "time": "2026-12-13T20:25:39+00:00",
-            "published-time": "2026-12-13T20:29:49+00:00"
+            "time": "2026-12-15T23:12:39+00:00",
+            "published-time": "2026-12-15T23:12:44+00:00"
         },
         {
-            "name": "tkotosz/turnout-pipeline",
-            "version": "0.4.4",
+            "name": "tkotosz/turnout-opentelemetry",
+            "version": "0.1.0",
             "source": {
                 "type": "git",
-                "url": "https://github.com/tkotosz/turnout-pipeline.git",
-                "reference": "13e70f14c05ba244f60829bedf3f4fb2511e6666"
+                "url": "https://github.com/tkotosz/turnout-opentelemetry.git",
+                "reference": "a58d3fc95527d0e79a891be1c4ce27a1d8464f0a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tkotosz/turnout-pipeline/zipball/13e70f14c05ba244f60829bedf3f4fb2511e6666",
-                "reference": "13e70f14c05ba244f60829bedf3f4fb2511e6666",
+                "url": "https://api.github.com/repos/tkotosz/turnout-opentelemetry/zipball/a58d3fc95527d0e79a891be1c4ce27a1d8464f0a",
+                "reference": "a58d3fc95527d0e79a891be1c4ce27a1d8464f0a",
+                "shasum": ""
+            },
+            "require": {
+                "open-telemetry/api": "^1.1",
+                "php": ">=8.4",
+                "tkotosz/turnout-pipeline": "^0.5"
+            },
+            "require-dev": {
+                "nyholm/psr7": "^1.8",
+                "open-telemetry/sdk": "^1.1",
+                "open-telemetry/sem-conv": "^1.38",
+                "phpstan/phpstan": "^2.4",
+                "phpstan/phpstan-deprecation-rules": "^2.0",
+                "phpstan/phpstan-phpunit": "^2.1",
+                "phpstan/phpstan-strict-rules": "^2.1",
+                "phpunit/phpunit": "^13.5",
+                "slevomat/coding-standard": "^8.32",
+                "squizlabs/php_codesniffer": "^4.0",
+                "symfony/http-client": "^7.0 || ^8.0",
+                "thecodingmachine/phpstan-safe-rule": "^1.5",
+                "thecodingmachine/safe": "^3.5",
+                "tkotosz/turnout-phpstan": "^0.4"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Turnout\\OpenTelemetry\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Turnout\\OpenTelemetry\\Tests\\": "tests/"
+                },
+                "files": [
+                    "tests/Fixtures/functions.php"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "description": "OpenTelemetry spans for Turnout pipeline runs: a span per run and per stage, for any monitoring that takes OTLP",
+            "keywords": [
+                "observability",
+                "opentelemetry",
+                "pipeline",
+                "tracing",
+                "turnout"
+            ],
+            "support": {
+                "source": "https://github.com/tkotosz/turnout-opentelemetry/tree/0.1.0",
+                "issues": "https://github.com/tkotosz/turnout-opentelemetry/issues"
+            },
+            "time": "2026-12-15T23:09:14+00:00"
+        },
+        {
+            "name": "tkotosz/turnout-pipeline",
+            "version": "0.5.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/tkotosz/turnout-pipeline.git",
+                "reference": "4b8917b730239700a459beeb7831d5302710f2e3"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/tkotosz/turnout-pipeline/zipball/4b8917b730239700a459beeb7831d5302710f2e3",
+                "reference": "4b8917b730239700a459beeb7831d5302710f2e3",
                 "shasum": ""
             },
             "require": {
@@ -3526,8 +3592,8 @@
                 "phpunit/phpunit": "^13.5",
                 "slevomat/coding-standard": "^8.32",
                 "squizlabs/php_codesniffer": "^4.0",
-                "tkotosz/turnout-phpstan": "dev-main",
-                "tkotosz/turnout-schemas": "dev-main"
+                "tkotosz/turnout-phpstan": "^0.4",
+                "tkotosz/turnout-schemas": "^0.2"
             },
             "type": "library",
             "autoload": {
@@ -3549,10 +3615,10 @@
             ],
             "support": {
                 "issues": "https://github.com/tkotosz/turnout-pipeline/issues",
-                "source": "https://github.com/tkotosz/turnout-pipeline/tree/0.4.4"
+                "source": "https://github.com/tkotosz/turnout-pipeline/tree/0.5.0"
             },
-            "time": "2026-12-12T09:54:27+00:00",
-            "published-time": "2026-12-12T10:10:52+00:00"
+            "time": "2026-12-15T22:55:45+00:00",
+            "published-time": "2026-12-15T22:55:49+00:00"
         },
         {
             "name": "tkotosz/types",
@@ -8032,16 +8098,16 @@
         },
         {
             "name": "tkotosz/turnout-viewer",
-            "version": "0.1.0",
+            "version": "0.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/tkotosz/turnout-viewer.git",
-                "reference": "9f253b3aa7fb277f1c8d6a06015926314bfe94c9"
+                "reference": "8f0ccc16c3c74da36e2b508e0697baec7b9abb12"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tkotosz/turnout-viewer/zipball/9f253b3aa7fb277f1c8d6a06015926314bfe94c9",
-                "reference": "9f253b3aa7fb277f1c8d6a06015926314bfe94c9",
+                "url": "https://api.github.com/repos/tkotosz/turnout-viewer/zipball/8f0ccc16c3c74da36e2b508e0697baec7b9abb12",
+                "reference": "8f0ccc16c3c74da36e2b508e0697baec7b9abb12",
                 "shasum": ""
             },
             "require": {
@@ -8083,10 +8149,10 @@
             ],
             "support": {
                 "issues": "https://github.com/tkotosz/turnout-viewer/issues",
-                "source": "https://github.com/tkotosz/turnout-viewer/tree/0.1.0"
+                "source": "https://github.com/tkotosz/turnout-viewer/tree/0.3.0"
             },
-            "time": "2026-12-13T15:12:47+00:00",
-            "published-time": "2026-12-13T15:37:18+00:00"
+            "time": "2026-12-15T23:11:18+00:00",
+            "published-time": "2026-12-15T23:12:01+00:00"
         },
         {
             "name": "webmozart/assert",

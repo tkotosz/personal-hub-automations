@@ -14,8 +14,11 @@ FROM base AS prod
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-progress
 COPY . .
+# var/traces made here, owned by www-data: an empty volume mounted on it (compose.yaml) starts
+# with its owner, so the service can write the runs it keeps
 RUN composer dump-autoload --no-dev --classmap-authoritative \
- && chown -R www-data:www-data /data/caddy /config/caddy
+ && mkdir -p var/traces \
+ && chown -R www-data:www-data /data/caddy /config/caddy var
 COPY Caddyfile /etc/frankenphp/Caddyfile
 USER www-data
 EXPOSE 8080

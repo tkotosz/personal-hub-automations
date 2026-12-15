@@ -3,6 +3,12 @@
     "description": "The personal-hub automations app: rules that react to the hub's events and call the services' tool operations",
     "type": "project",
     "license": "MIT",
+    "repositories": [
+        {
+            "type": "vcs",
+            "url": "https://github.com/tkotosz/turnout-opentelemetry"
+        }
+    ],
     "require": {
         "php": ">=8.4",
         "ext-amqp": "*",
@@ -19,7 +25,8 @@
         "tkotosz/cloudevents-outbox": "^0.2",
         "tkotosz/graphql-federation": "^0.1",
         "tkotosz/personal-hub-sdk": "^0.1",
-        "tkotosz/turnout": "^0.3"
+        "tkotosz/turnout": "^0.6",
+        "tkotosz/turnout-opentelemetry": "^0.1"
     },
     "require-dev": {
         "behat/behat": "^4.1",
@@ -35,7 +42,7 @@
         "symfony/yaml": "^8.0",
         "thecodingmachine/phpstan-safe-rule": "^1.5",
         "tkotosz/turnout-phpstan": "^0.4",
-        "tkotosz/turnout-viewer": "^0.1",
+        "tkotosz/turnout-viewer": "^0.3",
         "webmozart/assert": "^2.0"
     },
     "autoload": {
