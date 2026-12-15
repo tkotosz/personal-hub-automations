@@ -28,7 +28,8 @@ final readonly class PostgresRuns implements Runs, ListedRuns
         . 'waiting_for, error, '
         . "to_char(resume_at AT TIME ZONE 'UTC', " . self::TIME . ') AS resume_at, '
         . "to_char(started_at AT TIME ZONE 'UTC', " . self::TIME . ') AS started_at, '
-        . "to_char(finished_at AT TIME ZONE 'UTC', " . self::TIME . ') AS finished_at';
+        . "to_char(finished_at AT TIME ZONE 'UTC', " . self::TIME . ') AS finished_at, '
+        . "to_char(counted_at AT TIME ZONE 'UTC', " . self::TIME . ') AS counted_at';
     private const string UNFINISHED = "status IN ('RUNNING', 'WAITING')";
 
     public function __construct(private PDO $pdo)
@@ -40,9 +41,9 @@ final readonly class PostgresRuns implements Runs, ListedRuns
         try {
             $insert = $this->pdo->prepare(
                 'INSERT INTO runs (id, rule_id, rule_name, start_key, trigger, status, steps, next_step, waiting_for,'
-                . ' wait_types, resume_at, started_at, finished_at, error) VALUES (:id, :rule, :name, :key,'
-                . ' CAST(:trigger AS json), :status, CAST(:steps AS json), :next, CAST(:waiting AS json),'
-                . ' CAST(:types AS text[]), :resume, :started, :finished, :error)'
+                . ' wait_types, resume_at, started_at, finished_at, error, counted_at) VALUES (:id, :rule, :name,'
+                . ' :key, CAST(:trigger AS json), :status, CAST(:steps AS json), :next, CAST(:waiting AS json),'
+                . ' CAST(:types AS text[]), :resume, :started, :finished, :error, :counted)'
                 . ' ON CONFLICT (rule_id, start_key) WHERE start_key IS NOT NULL DO NOTHING',
             );
             $insert->execute([
@@ -66,7 +67,7 @@ final readonly class PostgresRuns implements Runs, ListedRuns
             $this->pdo->prepare(
                 'UPDATE runs SET status = :status, steps = CAST(:steps AS json), next_step = :next,'
                 . ' waiting_for = CAST(:waiting AS json), wait_types = CAST(:types AS text[]), resume_at = :resume,'
-                . ' finished_at = :finished, error = :error WHERE id = :id',
+                . ' finished_at = :finished, error = :error, counted_at = :counted WHERE id = :id',
             )->execute($this->values($run));
         } catch (PDOException $exception) {
             throw new RuntimeException('The runs could not be saved: ' . $exception->getMessage(), 0, $exception);
@@ -101,10 +102,10 @@ final readonly class PostgresRuns implements Runs, ListedRuns
         );
     }
 
-    public function startedSince(string $ruleId, DateTimeImmutable $since): int
+    public function countedSince(string $ruleId, DateTimeImmutable $since): int
     {
         try {
-            $count = $this->pdo->prepare('SELECT COUNT(*) FROM runs WHERE rule_id = ? AND started_at >= ?');
+            $count = $this->pdo->prepare('SELECT COUNT(*) FROM runs WHERE rule_id = ? AND counted_at >= ?');
             $count->execute([$ruleId, RunRecords::time($since)]);
 
             return (int) $count->fetchColumn();
@@ -181,6 +182,7 @@ final readonly class PostgresRuns implements Runs, ListedRuns
             'resume' => $run->resumeAt === null ? null : RunRecords::time($run->resumeAt),
             'finished' => $run->finishedAt === null ? null : RunRecords::time($run->finishedAt),
             'error' => $run->error,
+            'counted' => $run->countedAt === null ? null : RunRecords::time($run->countedAt),
         ];
     }
 

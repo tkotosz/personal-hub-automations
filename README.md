@@ -75,8 +75,10 @@ errors) is tried again after 1, 5 and 25 minutes; a userError fails the run at o
 fails or times out notifies the owner ("Automation failed"), unless its rule turns that off. Every
 run's end is announced (`automations.run.finished`).
 
-Limits: a rule that starts 20 times within an hour pauses itself and notifies the owner (so a rule
-whose action causes its own trigger cannot loop); a run stops after 7 days (TIMED_OUT); turning a
+Limits: a rule whose runs count 20 times within an hour pauses itself and notifies the owner (so a
+rule whose action causes its own trigger cannot loop); a run counts once it passes the rule's first
+check, or from its start when the rule has no check, so runs a check stops at once (events the
+rule is not about) never count; a run stops after 7 days (TIMED_OUT); turning a
 rule off or deleting it cancels its unfinished runs.
 
 ## How it reaches the hub

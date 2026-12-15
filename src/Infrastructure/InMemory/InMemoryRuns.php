@@ -62,10 +62,12 @@ final class InMemoryRuns implements Runs, ListedRuns
             && array_filter($run->waitingFor, static fn (WaitFor $wait): bool => $wait->event === $type) !== []);
     }
 
-    public function startedSince(string $ruleId, DateTimeImmutable $since): int
+    public function countedSince(string $ruleId, DateTimeImmutable $since): int
     {
         return count($this->matching(
-            static fn (Run $run): bool => $run->ruleId === $ruleId && $run->startedAt >= $since,
+            static fn (Run $run): bool => $run->ruleId === $ruleId
+                && $run->countedAt !== null
+                && $run->countedAt >= $since,
         ));
     }
 

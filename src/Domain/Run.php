@@ -16,7 +16,11 @@ final class Run
 {
     /** A run is stopped as timed out after this many days. */
     public const int MAX_DAYS = 7;
-    /** A rule starting more often than this in an hour pauses itself. */
+    /**
+     * A rule whose runs count more often than this in an hour pauses itself. A run counts once it
+     * passes its rule's first check, or at its start when the rule has no check: a run a check
+     * stops at once (an event the rule is not about) never counts.
+     */
     public const int MAX_STARTS_PER_HOUR = 20;
     /** Finished runs are kept this many days. */
     public const int KEEP_DAYS = 30;
@@ -42,6 +46,8 @@ final class Run
         public readonly DateTimeImmutable $startedAt,
         public private(set) ?DateTimeImmutable $finishedAt,
         public private(set) ?string $error,
+        /** when it counted toward its rule's limit; null until it passes the rule's first check */
+        public private(set) ?DateTimeImmutable $countedAt = null,
     ) {
     }
 
@@ -67,7 +73,26 @@ final class Run
             $at,
             null,
             null,
+            self::countsAtStart($rule) ? $at : null,
         );
+    }
+
+    /** Whether a run of the rule counts from its start: the rule has no check to pass first. */
+    public static function countsAtStart(Rule $rule): bool
+    {
+        foreach ($rule->document->steps as $step) {
+            if ($step instanceof CheckStep) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** It counts toward its rule's limit from now (it passed the rule's first check). */
+    public function counts(DateTimeImmutable $at): void
+    {
+        $this->countedAt ??= $at;
     }
 
     /** What its steps can refer to: the trigger, the run, the results so far. */

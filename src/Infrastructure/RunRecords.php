@@ -48,7 +48,8 @@ final readonly class RunRecords
      * A run from its stored parts.
      *
      * @param array<array-key, mixed> $row id, rule_id, rule_name, start_key, trigger, status, steps,
-     *     next_step, waiting_for, resume_at, started_at, finished_at, error (JSON decoded, times as text)
+     *     next_step, waiting_for, resume_at, started_at, finished_at, error, counted_at (JSON decoded, times
+     *     as text)
      */
     public static function run(array $row): Run
     {
@@ -78,6 +79,7 @@ final readonly class RunRecords
             self::optionalTime($row['started_at'] ?? null) ?? throw new RuntimeException('A stored run has no start'),
             self::optionalTime($row['finished_at'] ?? null),
             is_string($row['error'] ?? null) ? $row['error'] : null,
+            self::optionalTime($row['counted_at'] ?? null),
         );
     }
 

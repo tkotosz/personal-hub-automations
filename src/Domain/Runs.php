@@ -43,11 +43,12 @@ interface Runs
     public function waitingFor(string $type): array;
 
     /**
-     * How many runs the rule started since then.
+     * How many of the rule's runs counted since then (Run::MAX_STARTS_PER_HOUR: past the rule's
+     * first check, or from the start when it has none).
      *
      * @throws RuntimeException the store is down
      */
-    public function startedSince(string $ruleId, DateTimeImmutable $since): int;
+    public function countedSince(string $ruleId, DateTimeImmutable $since): int;
 
     /**
      * The rule's runs not finished yet.
