@@ -19,7 +19,7 @@
         "tkotosz/cloudevents-outbox": "^0.2",
         "tkotosz/graphql-federation": "^0.1",
         "tkotosz/personal-hub-sdk": "^0.1",
-        "tkotosz/turnout": "^0.6",
+        "tkotosz/turnout": "^0.13",
         "tkotosz/turnout-opentelemetry": "^0.1"
     },
     "require-dev": {
@@ -36,7 +36,7 @@
         "symfony/yaml": "^8.0",
         "thecodingmachine/phpstan-safe-rule": "^1.5",
         "tkotosz/turnout-phpstan": "^0.4",
-        "tkotosz/turnout-viewer": "^0.3",
+        "tkotosz/turnout-viewer": "^0.9",
         "webmozart/assert": "^2.0"
     },
     "autoload": {
