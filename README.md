@@ -24,6 +24,7 @@ steps:
   - id: render
     call: wornways_render
     inputs: { preset: highlight, activityIds: ["{{ trigger.data.id }}"], automatic: true }
+    retryErrors: [NOT_IN_LIBRARY]         # userErrors with these codes are tried again (1, 5, 25 min)
   - id: done
     wait:                                 # until one of these events arrives (its result)
       - event: wornways.video.rendered
@@ -71,7 +72,9 @@ steps.
 Each start of a rule is a run, kept with every step's inputs, result, error, tries and times,
 for 30 days after it ends. A run waiting for an event or a time is in the database and survives
 restarts; the same event starts a rule once. A call that cannot be run (the service down, GraphQL
-errors) is tried again after 1, 5 and 25 minutes; a userError fails the run at once. A run that
+errors) is tried again after 1, 5 and 25 minutes, and so is a call refused only with userErrors
+the step lists in `retryErrors` (a file another service has not taken in yet); any other userError
+fails the run at once (unless the step lists it in `acceptErrors`). A run that
 fails or times out notifies the owner ("Automation failed"), unless its rule turns that off. Every
 run's end is announced (`automations.run.finished`).
 

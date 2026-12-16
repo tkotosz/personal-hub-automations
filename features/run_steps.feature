@@ -7,8 +7,9 @@ Feature: Run a rule's steps
     - Steps run in order. A step's inputs may refer to the trigger and to earlier steps' results.
     - call runs a tool operation; its result is the operation's data. A call that cannot be run is
       tried again after 1, 5 and 25 minutes, then the run fails; so is a tool the catalog does not
-      offer at the moment (its service restarting). A userError fails the run at once, unless the
-      step accepts its code.
+      offer at the moment (its service restarting), and so is a call refused only with userErrors
+      the step retries (retryErrors). Any other userError fails the run at once, unless the step
+      accepts its code (acceptErrors).
     - check stops the run quietly when a condition does not hold.
     - A step with if is skipped when its conditions do not all hold; the run goes on.
     - wait waits for the first matching event of the ones listed (its result), at most its timeout:
@@ -251,6 +252,64 @@ Feature: Run a rule's steps
       id: a1
       """
     Then the run failed: "Step render: NOT_IN_LIBRARY: refused"
+    And "wornways_render" was called 1 times
+
+  Scenario: A userError the step retries is tried again, and the run goes on once it works
+    Given the tool "wornways_render" answers the userError "NOT_IN_LIBRARY" once
+    And the owner has the rule "Render":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: render
+          call: wornways_render
+          inputs: { preset: highlight }
+          retryErrors: [NOT_IN_LIBRARY]
+      """
+    And the event "activities.activity.imported" arrived with:
+      """
+      id: a1
+      """
+    Then the run is waiting
+    When 1 minutes pass
+    Then the run succeeded
+    And the step "render" was tried 2 times
+
+  Scenario: A userError the step retries fails the run after the last try
+    Given the tool "wornways_render" answers the userError "NOT_IN_LIBRARY"
+    And the owner has the rule "Render":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: render
+          call: wornways_render
+          inputs: { preset: highlight }
+          retryErrors: [NOT_IN_LIBRARY]
+      """
+    And the event "activities.activity.imported" arrived with:
+      """
+      id: a1
+      """
+    When 31 minutes pass
+    Then "wornways_render" was called 4 times
+    And the run failed: "Step render failed 4 times: NOT_IN_LIBRARY: refused"
+    And the owner is notified "Automation failed"
+
+  Scenario: A userError the step does not retry fails the run at once, even beside one it retries
+    Given the tool "wornways_render" answers the userError "INVALID"
+    And the owner has the rule "Render":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - id: render
+          call: wornways_render
+          inputs: { preset: highlight }
+          retryErrors: [NOT_IN_LIBRARY]
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then the run failed: "Step render: INVALID: refused"
     And "wornways_render" was called 1 times
 
   Scenario: A userError the step accepts counts as done

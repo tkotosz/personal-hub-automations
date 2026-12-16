@@ -7,7 +7,8 @@ Feature: Write a rule
     - A rule has a name (1 to 100 characters) and a document: a trigger and 1 to 50 steps.
     - A new rule is on, and notifies the owner of a failed run unless told not to.
     - The document is checked against the catalog: the tool a step calls must be offered, with
-      every required input and no unknown one; a destructive tool only with allowDestructive; an
+      every required input and no unknown one; a destructive tool only with allowDestructive; a
+      userError code either accepted or retried, not both; an
       event type must be one a service publishes; a reference must point to the trigger, the run
       or a step before it. Every problem is reported, each at its place, and nothing is kept.
     - A changed rule keeps being on or off as it was.
@@ -51,6 +52,25 @@ Feature: Write a rule
       | document.steps.2                     | The reference {{ steps.later.id }} refers to a step that does not come before this one. |
       | document.steps.2.allowDestructive    | wornways_delete_video is destructive: the step runs it only with allowDestructive: true. |
       | document.steps.3.delay               | delay is a duration up to 7d (30s, 15m, 2h, 2d).                      |
+    And no rule is kept
+
+  Scenario: A userError code is either accepted or retried
+    When the owner writes the rule "Undecided":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - call: wornways_render
+          inputs: { preset: highlight }
+          acceptErrors: [NOT_FOUND, NOT_IN_LIBRARY]
+          retryErrors: [NOT_IN_LIBRARY]
+        - call: wornways_render
+          inputs: { preset: highlight }
+          retryErrors: NOT_IN_LIBRARY
+      """
+    Then the rule is refused:
+      | path                         | message                                                                   |
+      | document.steps.0.retryErrors | A userError code is either accepted or retried, not both: NOT_IN_LIBRARY. |
+      | document.steps.1.retryErrors | retryErrors is a list of userError codes (NOT_IN_LIBRARY).                |
     And no rule is kept
 
   Scenario: A rule needs a name, a trigger and steps

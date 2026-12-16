@@ -7,7 +7,8 @@ Feature: The story highlight, as rules
   Rules:
     - The story highlight is one rule (docs/story-highlight.yaml), not code: an activity that
       started within the last 48 hours and has a track with coordinates gets a 15-second highlight in story size,
-      marked automatic.
+      marked automatic. Wornways takes the activity's file in on the same event: a render asked
+      before it has (NOT_IN_LIBRARY) is asked again a minute later.
     - When it is rendered the owner is notified "Highlight ready", linking to the video; when it
       fails, "Highlight failed" with the reason.
     - Two days later the video is deleted; a video deleted already (shared and deleted from the
@@ -62,6 +63,19 @@ Feature: The story highlight, as rules
       id: v1
       """
     And the run succeeded
+
+  Scenario: A render asked before Wornways has the activity's file is asked again
+    Given the tool "wornways_render" answers the userError "NOT_IN_LIBRARY" once
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    Then the run is waiting
+    And the owner is not notified
+    When 1 minutes pass
+    Then "wornways_render" was called 2 times
+    And the step "render" was tried 2 times
+    And the run is waiting
 
   Scenario: A video shared and deleted already counts as cleaned up
     Given the tool "wornways_delete_video" answers the userError "NOT_FOUND"

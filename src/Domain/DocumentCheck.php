@@ -22,7 +22,7 @@ final class DocumentCheck
 {
     private const array STEP_KINDS = ['call', 'check', 'wait', 'delay', 'notify'];
     private const array STEP_KEYS = [
-        'call' => ['inputs', 'allowDestructive', 'acceptErrors'],
+        'call' => ['inputs', 'allowDestructive', 'acceptErrors', 'retryErrors'],
         'check' => [],
         'wait' => ['timeout'],
         'delay' => [],
@@ -188,6 +188,7 @@ final class DocumentCheck
         $inputs = $raw['inputs'] ?? [];
         $allow = $raw['allowDestructive'] ?? false;
         $accept = $raw['acceptErrors'] ?? [];
+        $retry = $raw['retryErrors'] ?? [];
         if (!is_string($name) || $name === '') {
             return $this->problem([...$path, 'call'], 'call names a tool (wornways_render).');
         }
@@ -200,8 +201,22 @@ final class DocumentCheck
         if (!is_array($accept) || !array_is_list($accept) || array_filter($accept, is_string(...)) !== $accept) {
             return $this->problem([...$path, 'acceptErrors'], 'acceptErrors is a list of userError codes (NOT_FOUND).');
         }
+        if (!is_array($retry) || !array_is_list($retry) || array_filter($retry, is_string(...)) !== $retry) {
+            return $this->problem(
+                [...$path, 'retryErrors'],
+                'retryErrors is a list of userError codes (NOT_IN_LIBRARY).',
+            );
+        }
         /** @var array<string, mixed> $inputs */
         /** @var list<string> $accept */
+        /** @var list<string> $retry */
+        $both = array_values(array_intersect($accept, $retry));
+        if ($both !== []) {
+            $this->problem(
+                [...$path, 'retryErrors'],
+                'A userError code is either accepted or retried, not both: ' . implode(', ', $both) . '.',
+            );
+        }
         $tool = $this->catalog?->tool($name);
         if ($this->catalog !== null && $tool === null) {
             $this->problem([...$path, 'call'], "No service offers the tool $name.");
@@ -225,7 +240,7 @@ final class DocumentCheck
             }
         }
 
-        return new CallStep($id, $if, $name, $inputs, $allow, $accept);
+        return new CallStep($id, $if, $name, $inputs, $allow, $accept, $retry);
     }
 
     /**

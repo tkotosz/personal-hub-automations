@@ -33,7 +33,8 @@ use function Safe\json_encode;
  * A run taken as far as it can go now: step after step until one has to wait (an event, a delay, a
  * retry's pause) or the run ends. The run is saved after every step, so a restart goes on from
  * the step at hand. A call that could not be run is tried again after 1, 5 and 25 minutes, then
- * the run fails; a userError fails it at once (unless the step accepts its code). A run that
+ * the run fails, and so is one refused only with userErrors the step retries (`retryErrors`); any
+ * other userError fails it at once (unless the step accepts its code). A run that
  * fails or times out notifies the owner when its rule says so (on by default); every end is
  * announced (`automations.run.finished`). A run that passes its rule's first check counts toward
  * the rule's limit then (RuleLimit): a rule past it pauses itself, and the run is cancelled.
@@ -303,6 +304,15 @@ final readonly class RunSteps
                 static fn (array $e): string => "{$e['code']}: {$e['message']}",
                 $refused,
             ));
+            $retried = array_filter(
+                $refused,
+                static fn (array $e): bool => in_array($e['code'], $step->retryErrors, true),
+            );
+            if (count($retried) === count($refused)) {
+                $this->retryOrFail($run, $rule, $step, $inputs, $attempts, $started, $now, $error);
+
+                return;
+            }
             $run->keep(new StepRecord(
                 $step->id,
                 'call',
@@ -333,7 +343,8 @@ final readonly class RunSteps
     }
 
     /**
-     * A call that could not be run: tried again after its pause, or, after the last, the run fails.
+     * A call that could not be run, or was refused with a code the step retries: tried again after
+     * its pause, or, after the last, the run fails.
      *
      * @param array<string, mixed> $inputs
      */
