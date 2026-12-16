@@ -151,6 +151,12 @@ final class AutomationsContext implements Context
         $this->services->answer($tool, new CallAnswer([], [['code' => $code, 'message' => 'refused']]));
     }
 
+    #[Given('the tool :tool answers the userError :code once')]
+    public function theToolAnswersTheUserErrorOnce(string $tool, string $code): void
+    {
+        $this->services->answer($tool, new CallAnswer([], [['code' => $code, 'message' => 'refused']]), false);
+    }
+
     #[Given('the tool :tool cannot be run')]
     public function theToolCannotBeRun(string $tool): void
     {

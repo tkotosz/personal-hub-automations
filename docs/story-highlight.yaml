@@ -30,6 +30,9 @@ steps:
       activityIds: ["{{ trigger.data.id }}"]
       title: "{{ steps.activity.activity.name }}"
       automatic: true
+    # Wornways takes the new activity's file into its library on the same event; a render asked
+    # before it has is refused NOT_IN_LIBRARY, so it is asked again a minute later.
+    retryErrors: [NOT_IN_LIBRARY]
   - id: done
     wait:
       - event: wornways.video.rendered
