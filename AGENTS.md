@@ -134,3 +134,7 @@ list.
   starts: a dependency that can't be built (the database not there when `PDO` is made) throws from
   `Pipelines::run()`, and no run of the use case is kept. Over HTTP the request's run is kept (the
   GraphQL stage broke); in the worker the round fails and is logged.
+- While the database restarts (a platform deploy can recreate it), every use case the worker runs
+  would break and be kept as a failed run, paging "Something broke". A worker round asks the
+  database first (`Work::databaseAnswers()`) and is skipped with a warning while it does not
+  answer; a use case added to the worker runs inside a round, after that check.
