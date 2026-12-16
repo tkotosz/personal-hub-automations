@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1b8bf28605902ac7ceb6ec8bfbbaa6c0",
+    "content-hash": "5400391388616d4e7bc1c5fd699ebf5f",
     "packages": [
         {
             "name": "brick/math",
@@ -3503,22 +3503,22 @@
         },
         {
             "name": "tkotosz/turnout-opentelemetry",
-            "version": "0.1.0",
+            "version": "0.1.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/tkotosz/turnout-opentelemetry.git",
-                "reference": "a58d3fc95527d0e79a891be1c4ce27a1d8464f0a"
+                "reference": "bdb60a7278b4079ab959be571153417a31be81c9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tkotosz/turnout-opentelemetry/zipball/a58d3fc95527d0e79a891be1c4ce27a1d8464f0a",
-                "reference": "a58d3fc95527d0e79a891be1c4ce27a1d8464f0a",
+                "url": "https://api.github.com/repos/tkotosz/turnout-opentelemetry/zipball/bdb60a7278b4079ab959be571153417a31be81c9",
+                "reference": "bdb60a7278b4079ab959be571153417a31be81c9",
                 "shasum": ""
             },
             "require": {
                 "open-telemetry/api": "^1.1",
                 "php": ">=8.4",
-                "tkotosz/turnout-pipeline": "^0.5"
+                "tkotosz/turnout-pipeline": "^0.5 || ^0.6"
             },
             "require-dev": {
                 "nyholm/psr7": "^1.8",
@@ -3542,14 +3542,7 @@
                     "Turnout\\OpenTelemetry\\": "src/"
                 }
             },
-            "autoload-dev": {
-                "psr-4": {
-                    "Turnout\\OpenTelemetry\\Tests\\": "tests/"
-                },
-                "files": [
-                    "tests/Fixtures/functions.php"
-                ]
-            },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -3562,10 +3555,11 @@
                 "turnout"
             ],
             "support": {
-                "source": "https://github.com/tkotosz/turnout-opentelemetry/tree/0.1.0",
-                "issues": "https://github.com/tkotosz/turnout-opentelemetry/issues"
+                "issues": "https://github.com/tkotosz/turnout-opentelemetry/issues",
+                "source": "https://github.com/tkotosz/turnout-opentelemetry/tree/0.1.1"
             },
-            "time": "2026-12-15T23:09:14+00:00"
+            "time": "2026-12-16T01:28:26+00:00",
+            "published-time": "2026-12-16T08:23:01+00:00"
         },
         {
             "name": "tkotosz/turnout-pipeline",
