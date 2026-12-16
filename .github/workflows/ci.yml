@@ -7,9 +7,9 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Weekly run: an advisory published since composer.lock was written fails the audit
+  # Daily run: an advisory published since composer.lock was written fails the audit
   schedule:
-    - cron: '0 3 * * 6'
+    - cron: '0 3 * * *'
 
 permissions:
   contents: read
