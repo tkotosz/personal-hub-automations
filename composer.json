@@ -3,12 +3,6 @@
     "description": "The personal-hub automations app: rules that react to the hub's events and call the services' tool operations",
     "type": "project",
     "license": "MIT",
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/tkotosz/turnout-opentelemetry"
-        }
-    ],
     "require": {
         "php": ">=8.4",
         "ext-amqp": "*",

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1b8bf28605902ac7ceb6ec8bfbbaa6c0",
+    "content-hash": "5400391388616d4e7bc1c5fd699ebf5f",
     "packages": [
         {
             "name": "brick/math",
@@ -3503,22 +3503,22 @@
         },
         {
             "name": "tkotosz/turnout-opentelemetry",
-            "version": "0.1.0",
+            "version": "0.1.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/tkotosz/turnout-opentelemetry.git",
-                "reference": "a58d3fc95527d0e79a891be1c4ce27a1d8464f0a"
+                "reference": "bdb60a7278b4079ab959be571153417a31be81c9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tkotosz/turnout-opentelemetry/zipball/a58d3fc95527d0e79a891be1c4ce27a1d8464f0a",
-                "reference": "a58d3fc95527d0e79a891be1c4ce27a1d8464f0a",
+                "url": "https://api.github.com/repos/tkotosz/turnout-opentelemetry/zipball/bdb60a7278b4079ab959be571153417a31be81c9",
+                "reference": "bdb60a7278b4079ab959be571153417a31be81c9",
                 "shasum": ""
             },
             "require": {
                 "open-telemetry/api": "^1.1",
                 "php": ">=8.4",
-                "tkotosz/turnout-pipeline": "^0.5"
+                "tkotosz/turnout-pipeline": "^0.5 || ^0.6"
             },
             "require-dev": {
                 "nyholm/psr7": "^1.8",
@@ -3542,14 +3542,7 @@
                     "Turnout\\OpenTelemetry\\": "src/"
                 }
             },
-            "autoload-dev": {
-                "psr-4": {
-                    "Turnout\\OpenTelemetry\\Tests\\": "tests/"
-                },
-                "files": [
-                    "tests/Fixtures/functions.php"
-                ]
-            },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -3562,10 +3555,11 @@
                 "turnout"
             ],
             "support": {
-                "source": "https://github.com/tkotosz/turnout-opentelemetry/tree/0.1.0",
-                "issues": "https://github.com/tkotosz/turnout-opentelemetry/issues"
+                "issues": "https://github.com/tkotosz/turnout-opentelemetry/issues",
+                "source": "https://github.com/tkotosz/turnout-opentelemetry/tree/0.1.1"
             },
-            "time": "2026-12-15T23:09:14+00:00"
+            "time": "2026-12-16T01:28:26+00:00",
+            "published-time": "2026-12-16T08:23:01+00:00"
         },
         {
             "name": "tkotosz/turnout-pipeline",
@@ -3674,16 +3668,16 @@
         },
         {
             "name": "webonyx/graphql-php",
-            "version": "v15.52.5",
+            "version": "v15.52.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/webonyx/graphql-php.git",
-                "reference": "d34974c6b35d9dd8117866ff6f25cafae9c6fdcf"
+                "reference": "2b18f319e91bae7200a2311850506f76ebee9f5f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/webonyx/graphql-php/zipball/d34974c6b35d9dd8117866ff6f25cafae9c6fdcf",
-                "reference": "d34974c6b35d9dd8117866ff6f25cafae9c6fdcf",
+                "url": "https://api.github.com/repos/webonyx/graphql-php/zipball/2b18f319e91bae7200a2311850506f76ebee9f5f",
+                "reference": "2b18f319e91bae7200a2311850506f76ebee9f5f",
                 "shasum": ""
             },
             "require": {
@@ -3698,9 +3692,9 @@
                 "ergebnis/composer-normalize": "^2.28",
                 "nyholm/psr7": "^1.5",
                 "phpstan/extension-installer": "^1.1",
-                "phpstan/phpstan": "2.3.7",
-                "phpstan/phpstan-phpunit": "2.1.5",
-                "phpstan/phpstan-strict-rules": "2.1.2",
+                "phpstan/phpstan": "2.4.0",
+                "phpstan/phpstan-phpunit": "2.1.10",
+                "phpstan/phpstan-strict-rules": "2.1.3",
                 "phpunit/phpunit": "^9.5 || ^10.5.21 || ^11",
                 "psr/http-message": "^1 || ^2",
                 "react/http": "^1.6",
@@ -3736,7 +3730,7 @@
             ],
             "support": {
                 "issues": "https://github.com/webonyx/graphql-php/issues",
-                "source": "https://github.com/webonyx/graphql-php/tree/v15.52.5"
+                "source": "https://github.com/webonyx/graphql-php/tree/v15.52.7"
             },
             "funding": [
                 {
@@ -3748,8 +3742,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2026-12-08T15:48:48+00:00",
-            "published-time": "2026-12-08T15:49:10+00:00"
+            "time": "2026-12-16T07:43:50+00:00",
+            "published-time": "2026-12-16T07:43:57+00:00"
         }
     ],
     "packages-dev": [
