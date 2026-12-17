@@ -20,6 +20,7 @@ final readonly class NotifyStep implements Step
         public ?string $link,
         public Urgency $urgency,
         public bool $once,
+        public ?string $oncePer,
     ) {
     }
 }

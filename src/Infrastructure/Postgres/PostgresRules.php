@@ -31,14 +31,24 @@ final readonly class PostgresRules implements Rules, ListedRules
     {
     }
 
-    public function add(Rule $rule): void
+    public function add(Rule $rule): Rule
     {
-        $this->write(
+        $created = $this->write(
             'INSERT INTO rules (id, name, document, enabled, paused_reason, notify_on_failure, trigger_kind,'
             . ' created_at, updated_at)'
-            . ' VALUES (:id, :name, CAST(:document AS json), :enabled, :paused, :notify, :kind, :created, :updated)',
+            . ' VALUES (:id, :name, CAST(:document AS json), :enabled, :paused, :notify, :kind, :created, :updated)'
+            . " ON CONFLICT ((document->>'ruleKey')) DO NOTHING",
             $rule,
         );
+        if ($created) {
+            return $rule;
+        }
+        $key = $rule->document->raw['ruleKey'] ?? null;
+        $matches = $this->select(
+            'SELECT ' . self::COLUMNS . " FROM rules WHERE document->>'ruleKey' = ?",
+            [is_string($key) ? $key : ''],
+        );
+        return $matches[0] ?? throw new RuntimeException('The matching rule was removed. Try again.');
     }
 
     public function save(Rule $rule): void
@@ -98,10 +108,11 @@ final readonly class PostgresRules implements Rules, ListedRules
         );
     }
 
-    private function write(string $sql, Rule $rule): void
+    private function write(string $sql, Rule $rule): bool
     {
         try {
-            $this->pdo->prepare($sql)->execute([
+            $statement = $this->pdo->prepare($sql);
+            $statement->execute([
                 'id' => $rule->id,
                 'name' => $rule->name,
                 'document' => json_encode((object) $rule->document->raw),
@@ -112,6 +123,7 @@ final readonly class PostgresRules implements Rules, ListedRules
                 'created' => RunRecords::time($rule->createdAt),
                 'updated' => RunRecords::time($rule->updatedAt),
             ]);
+            return $statement->rowCount() === 1;
         } catch (PDOException $exception) {
             throw new RuntimeException('The rules could not be saved: ' . $exception->getMessage(), 0, $exception);
         }

@@ -392,3 +392,140 @@ Feature: Run a rule's steps
       { source: ncore, id: i3, title: Paper.Kites.2026.1080p.v2, fields: { category: ["Film (ENG)"] } }
       """
     Then the owner is notified only once
+
+  Scenario: A late genre can match, but a second match for the same movie is quiet
+    Given the services publish "sync.item.received"
+    And the owner has the rule "Discovery":
+      """
+      trigger: { event: sync.item.received }
+      steps:
+        - check:
+            - { value: "{{ trigger.data.source }}", equals: imdbdiscovery }
+            - { value: "{{ trigger.data.fields.genres }}", hasAny: [Sci-Fi, Drama] }
+            - { value: "{{ trigger.data.fields.year.0 }}", greaterThan: 2026 }
+        - notify: { oncePer: "{{ trigger.data.fields.imdbId.0 }}", title: New, link: "/sources?discovery={{ trigger.data.fields.imdbId.0 }}" }
+      """
+    When the event "sync.item.received" arrives with:
+      """
+      { source: imdbdiscovery, fields: { imdbId: [tt1], genres: [Sci-Fi] } }
+      """
+    Then the owner is not notified
+    When the event "sync.item.received" arrives with:
+      """
+      { source: imdbdiscovery, fields: { imdbId: [tt1], genres: [Sci-Fi, Drama], year: ["2027"] } }
+      """
+    Then the notification "New" links to "/sources?discovery=tt1"
+    When the event "sync.item.received" arrives with:
+      """
+      { source: imdbdiscovery, fields: { imdbId: [tt1], genres: [Drama], year: ["2028"] } }
+      """
+    Then the owner is notified only once
+    And the rule "Discovery" is on, not paused
+
+  Scenario: Discoveries stay independent across title changes and late tags
+    Given the services publish "sync.item.received"
+    And the owner has the rule "Movie":
+      """
+      trigger:
+        event: sync.item.received
+      steps:
+        - check:
+            - value: "{{ trigger.data.source }}"
+              equals: imdbdiscovery
+            - value: "{{ trigger.data.fields.genres }}"
+              contains: Sci-Fi
+        - notify:
+            oncePer: "{{ trigger.data.fields.imdbId.0 }}"
+            title: New Sci-Fi movie · {{ trigger.data.fields.displayTitle.0 }}
+            text: "{{ trigger.data.fields.genreText.0 }}"
+            link: /sources?discovery={{ trigger.data.fields.imdbId.0 }}
+      """
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"imdbdiscovery","fields":{"genres":["Sci-Fi"],"imdbId":["tt1"],"genreText":["Sci-Fi"],"displayTitle":["Moon (2026)"]}}
+      """
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"imdbdiscovery","fields":{"genres":[],"imdbId":["tt2"],"genreText":[""],"displayTitle":["Moon (2026)"]}}
+      """
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"imdbdiscovery","fields":{"genres":["Drama"],"imdbId":["tt1"],"genreText":["Drama"],"displayTitle":["Moon (2027)"]}}
+      """
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"imdbdiscovery","fields":{"genres":["Sci-Fi"],"imdbId":["tt1"],"genreText":["Sci-Fi"],"displayTitle":["Moon (2027)"]}}
+      """
+    Then the owner is notified only once
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"imdbdiscovery","fields":{"genres":["Sci-Fi"],"imdbId":["tt2"],"genreText":["Sci-Fi"],"displayTitle":["Moon (2028)"]}}
+      """
+    Then the notification "New Sci-Fi movie · Moon (2028)" links to "/sources?discovery=tt2"
+    And the rule "Movie" is on, not paused
+
+  Scenario: Only a matching Hungarian 4K movie consumes the release alert
+    Given the services publish "sync.item.received"
+    And the owner has the rule "Movie":
+      """
+      trigger:
+        event: sync.item.received
+      ruleKey: release_tt123
+      steps:
+        - check:
+            - value: "{{ trigger.data.source }}"
+              equals: ncore
+            - value: "{{ trigger.data.fields.category.0 }}"
+              equals: Film (HUN HD)
+            - value: "{{ trigger.data.title }}"
+              hasPhrase:
+                - paper kites
+                - papírsárkány
+            - value: "{{ trigger.data.title }}"
+              hasPhrase:
+                - "2026"
+            - value: "{{ trigger.data.title }}"
+              hasPhrase:
+                - 2160p
+                - 4K
+                - UHD
+            - value: "{{ trigger.data.title }}"
+              lacksPhrase:
+                - 1080p
+                - 1080i
+                - 720p
+                - 576p
+                - 480p
+                - 360p
+                - 1920x1080
+                - 1280x720
+        - notify:
+            once: true
+            title: Movie available on nCore
+            text: "{{ trigger.data.title }}"
+            link: /sources?item={{ trigger.data.id }}
+      """
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"ncore","id":"eng","title":"Paper.Kites-2026.2160p","fields":{"category":["Film (ENG HD)"]}}
+      """
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"ncore","id":"low","title":"Paper.Kites-2026.UHD.1080p","fields":{"category":["Film (HUN HD)"]}}
+      """
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"ncore","id":"series","title":"Paper.Kites-2026.2160p","fields":{"category":["Sorozat (HUN HD)"]}}
+      """
+    Then the owner is not notified
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"ncore","id":"film","title":"Paper.Kites-2026.2160p","fields":{"category":["Film (HUN HD)"]}}
+      """
+    Then the notification "Movie available on nCore" links to "/sources?item=film"
+    And the rule "Movie" switched itself off
+    When the event "sync.item.received" arrives with:
+      """
+      {"source":"ncore","id":"again","title":"Paper.Kites-2026.4K","fields":{"category":["Film (HUN HD)"]}}
+      """
+    Then the owner is notified only once

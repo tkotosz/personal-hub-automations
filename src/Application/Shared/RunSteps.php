@@ -174,7 +174,12 @@ final readonly class RunSteps
             $now,
             $now,
         ));
-        if ($holds && $run->countedAt === null) {
+        // A daily batch can contain more than twenty distinct matches. A keyed, notify-only
+        // rule on incoming items cannot generate another incoming item or call a service.
+        $steps = $rule->document->steps;
+        $keyedBatch = $rule->document->trigger->event === 'sync.item.received'
+            && count($steps) === 2 && $steps[1] instanceof NotifyStep && $steps[1]->oncePer !== null;
+        if ($holds && $run->countedAt === null && !$keyedBatch) {
             // past the rule's first check: the run counts toward its limit now, unless the rule
             // reached it (then it pauses itself, and this run goes no further)
             if ($this->limit->reached($rule, $now)) {
@@ -203,7 +208,18 @@ final readonly class RunSteps
             self::text($values->resolve($step->link)),
             $step->urgency,
         );
-        if ($step->once && $run->startKey !== null) {
+        if ($step->oncePer !== null && $run->startKey !== null) {
+            $key = $values->resolve($step->oncePer);
+            if ((!is_string($key) && !is_int($key)) || trim((string) $key) === '' || strlen((string) $key) > 512) {
+                $this->end($run, $rule, RunStatus::Failed, $now, 'Missing or invalid oncePer key.');
+                return;
+            }
+            if (!$this->announcements->notifyPer($rule->id, (string) $key, $notification)) {
+                $run->keep(new StepRecord($step->id, 'notify', StepStatus::Skipped, null, null, null, 0, $now, $now));
+                $run->moveOn();
+                return;
+            }
+        } elseif ($step->once && $run->startKey !== null) {
             if (!$this->announcements->notifyOnce($rule->id, $notification, $now)) {
                 $this->end($run, $rule, RunStatus::Cancelled, $now, 'Its rule was turned off.');
 

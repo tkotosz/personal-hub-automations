@@ -16,9 +16,16 @@ final class InMemoryRules implements Rules, ListedRules
     /** @var array<string, Rule> by id, oldest first */
     private array $rules = [];
 
-    public function add(Rule $rule): void
+    public function add(Rule $rule): Rule
     {
+        $key = $rule->document->raw['ruleKey'] ?? null;
+        foreach ($this->rules as $saved) {
+            if ($key !== null && ($saved->document->raw['ruleKey'] ?? null) === $key) {
+                return clone $saved;
+            }
+        }
         $this->rules[$rule->id] = clone $rule;
+        return $rule;
     }
 
     public function save(Rule $rule): void

@@ -16,6 +16,9 @@ enum Operator: string
     case In = 'in';
     case NotIn = 'notIn';
     case Exists = 'exists';
+    case HasAny = 'hasAny';
+    case HasPhrase = 'hasPhrase';
+    case LacksPhrase = 'lacksPhrase';
     case Contains = 'contains';
     case Matches = 'matches';
     case GreaterThan = 'greaterThan';

@@ -30,6 +30,17 @@ final readonly class OutboxAnnouncements implements Announcements
         $this->record('automations.notification.requested', $notification->subject, $notification->data());
     }
 
+    public function notifyPer(string $ruleId, string $key, Notification $notification): bool
+    {
+        return $this->record(
+            'automations.notification.requested',
+            $notification->subject,
+            $notification->data(),
+            $ruleId,
+            key: $key,
+        );
+    }
+
     public function notifyOnce(string $ruleId, Notification $notification, DateTimeImmutable $at): bool
     {
         return $this->record(
@@ -55,8 +66,9 @@ final readonly class OutboxAnnouncements implements Announcements
         string $type,
         string $subject,
         array $data,
-        ?string $disableRule = null,
+        ?string $ruleId = null,
         ?DateTimeImmutable $at = null,
+        ?string $key = null,
     ): bool {
         // the outbox records only inside a transaction: the one open (an event handler's), or its own
         $own = !$this->pdo->inTransaction();
@@ -65,12 +77,19 @@ final readonly class OutboxAnnouncements implements Announcements
                 $this->pdo->beginTransaction();
             }
             $send = true;
-            if ($disableRule !== null && $at !== null) {
+            if ($ruleId !== null && $key !== null) {
+                $claim = $this->pdo->prepare(
+                    'INSERT INTO notification_claims (rule_id, claim_key)'
+                    . ' SELECT id, ? FROM rules WHERE id = ? AND enabled ON CONFLICT DO NOTHING',
+                );
+                $claim->execute([$key, $ruleId]);
+                $send = $claim->rowCount() === 1;
+            } elseif ($ruleId !== null && $at !== null) {
                 // Concurrent matches compete for the same row. Only the winner writes to the outbox.
                 $claim = $this->pdo->prepare(
                     'UPDATE rules SET enabled = false, updated_at = ? WHERE id = ? AND enabled',
                 );
-                $claim->execute([RunRecords::time($at), $disableRule]);
+                $claim->execute([RunRecords::time($at), $ruleId]);
                 $send = $claim->rowCount() === 1;
             }
             if ($send) {

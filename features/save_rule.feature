@@ -127,7 +127,7 @@ Feature: Write a rule
     Then the rule is refused:
       | path                         | message                                                                                                                       |
       | document.trigger.schedule    | A schedule is { every: day, at: "06:30" } or { every: hour, at: ":15" }.                                                      |
-      | document.steps.0.check.0     | A condition is { value: <value>, <operator>: <operand> } with one operator of: equals, notEquals, in, notIn, exists, contains, matches, greaterThan, lessThan, within, olderThan. |
+      | document.steps.0.check.0     | A condition is { value: <value>, <operator>: <operand> } with one operator of: equals, notEquals, in, notIn, exists, hasAny, hasPhrase, lacksPhrase, contains, matches, greaterThan, lessThan, within, olderThan. |
       | document.steps.0.check.1.within | within takes a duration (48h, 2d).                                                                                         |
 
   Scenario: A changed rule stays off
@@ -161,3 +161,16 @@ Feature: Write a rule
       | document.steps.0.check.0.matches | matches takes a text pattern.     |
       | document.steps.1.notify.once     | A one-time alert must be last.     |
       | document.steps.2.notify.once     | once takes true or false.         |
+
+  Scenario: A key is exactly one reference and a keyed rule cannot switch itself off
+    When the owner writes the rule "Bad keys":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - notify: { title: Invalid, oncePer: "literal" }
+        - notify: { title: Invalid, oncePer: "{{ trigger.data.id }}", once: true }
+      """
+    Then the rule is refused:
+      | path                            | message                                           |
+      | document.steps.0.notify.oncePer | Use one reference for oncePer and omit once.      |
+      | document.steps.1.notify.oncePer | Use one reference for oncePer and omit once.      |

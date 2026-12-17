@@ -155,3 +155,20 @@ outbox), and the ways in: `src/Presentation/Http/`, `src/Presentation/Cli/` (`db
 `features/` (Behat, the story highlight rule end to end included), `tests/Unit/`, `tests/Ports/`,
 `tests/Contract/` (in memory and PostgreSQL), `tests/Adapters/` (the catalog files and the HTTP
 calls), `tests/EndToEnd/`; the layers and the conventions in `tests/Architecture/`.
+
+### Keyed alerts
+
+An optional top-level ruleKey (1–100 letters, digits, dots, underscores or dashes) makes another
+create with the same key return the existing rule, even when disabled. Preserve it when editing.
+Sources uses release_tt… for one movie's nCore alert. Deleting the rule frees its key.
+
+A notify step can use oncePer with a single reference such as {{ trigger.data.fields.imdbId.0 }}.
+Omit once. Automatic runs require a nonblank string or integer key of at most 512 bytes.
+The first notification per rule and key claims the key in the outbox transaction. Manual runs
+send a preview without claiming. Claims survive edits and run pruning until rule deletion.
+For a batch of sync.item.received events, a check followed only by a keyed notification cannot
+feed itself, so this exact shape is exempt from the 20 starts per hour loop guard.
+
+Conditions accept hasAny (exact intersection with a list), hasPhrase (any listed phrase, whole
+words, ignoring case and punctuation) and lacksPhrase (none of them). For a minimum year of
+2026 compare {{ trigger.data.fields.year.0 }} with greaterThan 2025. Missing years wait.
