@@ -7,6 +7,8 @@ namespace App\Infrastructure\Events;
 use App\Domain\Announcements;
 use App\Domain\Notification;
 use App\Domain\Run;
+use App\Infrastructure\RunRecords;
+use DateTimeImmutable;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -28,6 +30,17 @@ final readonly class OutboxAnnouncements implements Announcements
         $this->record('automations.notification.requested', $notification->subject, $notification->data());
     }
 
+    public function notifyOnce(string $ruleId, Notification $notification, DateTimeImmutable $at): bool
+    {
+        return $this->record(
+            'automations.notification.requested',
+            $notification->subject,
+            $notification->data(),
+            $ruleId,
+            $at,
+        );
+    }
+
     public function finished(Run $run): void
     {
         $this->record('automations.run.finished', $run->id, [
@@ -38,18 +51,36 @@ final readonly class OutboxAnnouncements implements Announcements
     }
 
     /** @param array<string, mixed> $data */
-    private function record(string $type, string $subject, array $data): void
-    {
+    private function record(
+        string $type,
+        string $subject,
+        array $data,
+        ?string $disableRule = null,
+        ?DateTimeImmutable $at = null,
+    ): bool {
         // the outbox records only inside a transaction: the one open (an event handler's), or its own
         $own = !$this->pdo->inTransaction();
         try {
             if ($own) {
                 $this->pdo->beginTransaction();
             }
-            $this->events->record($type, $subject, $data);
+            $send = true;
+            if ($disableRule !== null && $at !== null) {
+                // Concurrent matches compete for the same row. Only the winner writes to the outbox.
+                $claim = $this->pdo->prepare(
+                    'UPDATE rules SET enabled = false, updated_at = ? WHERE id = ? AND enabled',
+                );
+                $claim->execute([RunRecords::time($at), $disableRule]);
+                $send = $claim->rowCount() === 1;
+            }
+            if ($send) {
+                $this->events->record($type, $subject, $data);
+            }
             if ($own) {
                 $this->pdo->commit();
             }
+
+            return $send;
         } catch (Throwable $exception) {
             if ($own) {
                 $this->rollBackOwn();

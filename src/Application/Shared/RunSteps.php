@@ -152,7 +152,7 @@ final readonly class RunSteps
         }
         match (true) {
             $step instanceof CheckStep => $this->check($run, $rule, $step, $now),
-            $step instanceof NotifyStep => $this->notify($run, $step, $now),
+            $step instanceof NotifyStep => $this->notify($run, $rule, $step, $now),
             $step instanceof DelayStep => $this->delay($run, $step, $now),
             $step instanceof WaitStep => $this->wait($run, $step, $now),
             $step instanceof CallStep => $this->call($run, $rule, $step, $now),
@@ -192,7 +192,7 @@ final readonly class RunSteps
         }
     }
 
-    private function notify(Run $run, NotifyStep $step, DateTimeImmutable $now): void
+    private function notify(Run $run, Rule $rule, NotifyStep $step, DateTimeImmutable $now): void
     {
         $values = $run->values();
         $notification = new Notification(
@@ -203,7 +203,15 @@ final readonly class RunSteps
             self::text($values->resolve($step->link)),
             $step->urgency,
         );
-        $this->announcements->notify($notification);
+        if ($step->once && $run->startKey !== null) {
+            if (!$this->announcements->notifyOnce($rule->id, $notification, $now)) {
+                $this->end($run, $rule, RunStatus::Cancelled, $now, 'Its rule was turned off.');
+
+                return;
+            }
+        } else {
+            $this->announcements->notify($notification);
+        }
         $run->keep(new StepRecord(
             $step->id,
             'notify',

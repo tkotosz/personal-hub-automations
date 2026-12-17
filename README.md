@@ -59,8 +59,15 @@ steps:
 - **Conditions:** `{ value: <value>, <operator>: <operand> }`, one operator of `equals`,
   `notEquals`, `in`, `notIn`, `exists` (true/false), `contains`, `greaterThan`, `lessThan`
   (numbers or times), `within` / `olderThan` (a time, against a duration: `48h`). A list of them
-  holds when all hold.
+  holds when all hold. `matches` tests the whole text ignoring case, with `*` for zero or
+  more characters. All other characters are literal.
 - **Durations:** `30s`, `15m`, `2h`, `2d`.
+
+For one-time alerts, set `once: true` inside the final `notify` step. The first automatic
+run that reaches this step queues the notification and switches the rule off in the same
+transaction. Later matches cannot queue another notification until the rule is enabled
+again. A manual test sends a notification without changing the rule. See
+`docs/movie-alert.yaml` for a movie release with words separated by dots.
 
 Saving checks the document against the catalog and reports every problem at its place: an
 unknown tool or input, a required input missing, a destructive tool without `allowDestructive`,

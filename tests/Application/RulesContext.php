@@ -61,6 +61,12 @@ final class RulesContext implements Context
         $this->rules->save($rule);
     }
 
+    #[Then('the rule :name switched itself off')]
+    public function theRuleSwitchedItselfOff(string $name): void
+    {
+        Assert::false($this->automations->rule($name)->enabled);
+    }
+
     #[Then('the rule :name is on, not paused')]
     public function theRuleIsOnNotPaused(string $name): void
     {

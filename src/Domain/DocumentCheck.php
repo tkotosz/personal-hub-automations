@@ -71,7 +71,11 @@ final class DocumentCheck
             $this->problem(['steps'], 'A rule has at most ' . Document::MAX_STEPS . ' steps.');
         } else {
             foreach ($list as $index => $step) {
-                $steps[] = $this->step($step, $index, $trigger);
+                $parsed = $this->step($step, $index, $trigger);
+                if ($parsed instanceof NotifyStep && $parsed->once && $index !== array_key_last($list)) {
+                    $this->problem(['steps', (string) $index, 'notify', 'once'], 'A one-time alert must be last.');
+                }
+                $steps[] = $parsed;
             }
         }
         $steps = array_values(array_filter($steps, static fn (?Step $step): bool => $step !== null));
@@ -310,10 +314,14 @@ final class DocumentCheck
         if (!is_array($raw) || !is_string($raw['title'] ?? null) || trim($raw['title']) === '') {
             return $this->problem(
                 $path,
-                'notify has a title, and may have text, link (an admin path, /videos) and urgency.',
+                'notify has a title, and may have text, link (an admin path, /videos), urgency and once.',
             );
         }
-        $this->unknownKeys($raw, ['title', 'text', 'link', 'urgency'], $path);
+        $this->unknownKeys($raw, ['title', 'text', 'link', 'urgency', 'once'], $path);
+        $once = $raw['once'] ?? false;
+        if (array_key_exists('once', $raw) && !is_bool($raw['once'])) {
+            $this->problem([...$path, 'once'], 'once takes true or false.');
+        }
         $text = $raw['text'] ?? null;
         $link = $raw['link'] ?? null;
         $urgency = Urgency::tryFrom(is_string($raw['urgency'] ?? null) ? $raw['urgency'] : 'normal');
@@ -334,6 +342,7 @@ final class DocumentCheck
             is_string($text) ? $text : null,
             is_string($link) ? $link : null,
             $urgency ?? Urgency::Normal,
+            $once === true,
         );
     }
 
@@ -370,6 +379,9 @@ final class DocumentCheck
             $operand = $one[$operator->value];
             if (in_array($operator, [Operator::In, Operator::NotIn], true) && !is_array($operand)) {
                 $this->problem([...$at, $operator->value], "$operator->value takes a list.");
+            }
+            if ($operator === Operator::Matches && !is_string($operand)) {
+                $this->problem([...$at, $operator->value], 'matches takes a text pattern.');
             }
             if ($operator === Operator::Exists && !is_bool($operand)) {
                 $this->problem([...$at, $operator->value], 'exists takes true or false.');

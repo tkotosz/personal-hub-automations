@@ -127,6 +127,7 @@ final readonly class Values
             Operator::In => is_array($operand) && self::oneOf($value, $operand),
             Operator::NotIn => is_array($operand) && !self::oneOf($value, $operand),
             Operator::Exists => ($value !== null && $value !== '' && $value !== []) === ($operand !== false),
+            Operator::Matches => is_string($value) && is_string($operand) && self::matches($value, $operand),
             Operator::Contains => is_array($value)
                 ? self::oneOf($operand, $value)
                 : is_string($value) && is_scalar($operand) && str_contains($value, (string) $operand),
@@ -135,6 +136,34 @@ final readonly class Values
             Operator::Within => self::since($value, $operand, $now) === true,
             Operator::OlderThan => self::since($value, $operand, $now) === false,
         };
+    }
+
+    /** Case-insensitive whole text. Only * is special. Match literal parts in order, without regex backtracking. */
+    private static function matches(string $value, string $pattern): bool
+    {
+        $text = mb_strtolower($value);
+        $parts = explode('*', mb_strtolower($pattern));
+        $prefix = array_shift($parts);
+        if ($parts === []) {
+            return $text === $prefix;
+        }
+        $suffix = array_pop($parts);
+        if (!str_starts_with($text, $prefix) || !str_ends_with($text, $suffix)) {
+            return false;
+        }
+        $offset = strlen($prefix);
+        foreach ($parts as $part) {
+            if ($part === '') {
+                continue;
+            }
+            $at = strpos($text, $part, $offset);
+            if ($at === false) {
+                return false;
+            }
+            $offset = $at + strlen($part);
+        }
+
+        return $offset <= strlen($text) - strlen($suffix);
     }
 
     /** @param array<array-key, mixed> $list */
