@@ -78,3 +78,22 @@ Feature: Run a rule by hand
     And the worker takes up the runs
     Then the owner is notified only once
     And the rule "Test alert" is on, not paused
+
+  Scenario: Testing an alert by hand leaves its key available to automatic runs
+    Given the owner has the rule "Test alert":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - notify: { title: "{{ trigger.data.title }}", oncePer: "{{ trigger.data.id }}" }
+      """
+    When the owner runs "Test alert" with:
+      """
+      { id: same, title: Preview }
+      """
+    And the worker takes up the runs
+    Then the owner is notified "Preview"
+    When the event "activities.activity.imported" arrives with:
+      """
+      { id: same, title: Automatic }
+      """
+    Then the owner is notified "Automatic"

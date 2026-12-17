@@ -11,6 +11,7 @@ use Safe\DateTimeImmutable as SafeDateTime;
 use function Safe\json_encode;
 use function Safe\preg_match;
 use function Safe\preg_match_all;
+use function Safe\preg_replace;
 use function Safe\preg_replace_callback;
 
 /**
@@ -22,7 +23,7 @@ use function Safe\preg_replace_callback;
 final readonly class Values
 {
     public const string REFERENCE = '/\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}/';
-    private const string ONLY_A_REFERENCE = '/^\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}$/';
+    public const string ONLY_A_REFERENCE = '/^\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}$/';
 
     /** @param array<array-key, mixed> $context */
     public function __construct(public array $context)
@@ -127,6 +128,10 @@ final readonly class Values
             Operator::In => is_array($operand) && self::oneOf($value, $operand),
             Operator::NotIn => is_array($operand) && !self::oneOf($value, $operand),
             Operator::Exists => ($value !== null && $value !== '' && $value !== []) === ($operand !== false),
+            Operator::HasAny => is_array($value) && is_array($operand)
+                && array_any($operand, static fn (mixed $v): bool => self::oneOf($v, $value)),
+            Operator::HasPhrase, Operator::LacksPhrase => is_string($value) && is_array($operand)
+                && self::phrase($value, $operand) === ($condition->operator === Operator::HasPhrase),
             Operator::Matches => is_string($value) && is_string($operand) && self::matches($value, $operand),
             Operator::Contains => is_array($value)
                 ? self::oneOf($operand, $value)
@@ -139,6 +144,26 @@ final readonly class Values
     }
 
     /** Case-insensitive whole text. Only * is special. Match literal parts in order, without regex backtracking. */
+    /** Match whole phrases with punctuation and other separators treated alike.
+     * @param array<array-key,mixed> $phrases
+     */
+    private static function phrase(string $text, array $phrases): bool
+    {
+        $normalize = static fn (string $s): string =>
+            trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($s)));
+        $words = ' ' . $normalize($text) . ' ';
+        foreach ($phrases as $phrase) {
+            if (
+                is_string($phrase) && $normalize($phrase) !== ''
+                && str_contains($words, ' ' . $normalize($phrase) . ' ')
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static function matches(string $value, string $pattern): bool
     {
         $text = mb_strtolower($value);

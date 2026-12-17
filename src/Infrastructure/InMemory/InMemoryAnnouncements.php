@@ -22,6 +22,19 @@ final class InMemoryAnnouncements implements Announcements
     {
     }
 
+    /** @var array<string,true> */
+    private array $claims = [];
+
+    public function notifyPer(string $ruleId, string $key, Notification $notification): bool
+    {
+        if (isset($this->claims["$ruleId:$key"]) || $this->rules->get($ruleId)?->enabled !== true) {
+            return false;
+        }
+        $this->claims["$ruleId:$key"] = true;
+        $this->notify($notification);
+        return true;
+    }
+
     public function notifyOnce(string $ruleId, Notification $notification, DateTimeImmutable $at): bool
     {
         $rule = $this->rules->get($ruleId);

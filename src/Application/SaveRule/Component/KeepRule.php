@@ -33,9 +33,7 @@ final readonly class KeepRule
                 $now,
                 $now,
             );
-            $this->rules->add($rule);
-
-            return $rule;
+            return $this->rules->add($rule);
         }
         $rule = $this->rules->get($id);
         if ($rule === null) {

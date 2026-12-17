@@ -71,6 +71,29 @@ final class AnnouncementsTest extends TestCase
 
     /** @param Closure(): array{InMemoryAnnouncements|OutboxAnnouncements, Closure(): int, Rules} $adapter */
     #[DataProvider('adapters')]
+    public function testPerKeyClaimsSurviveAnotherRun(Closure $adapter): void
+    {
+        [$announcements, $count, $rules] = $adapter();
+        $document = DocumentCheck::read([
+            'trigger' => ['event' => 'sync.item.received'],
+            'steps' => [['notify' => ['title' => 'Ready', 'once' => true]]],
+        ]);
+        self::assertInstanceOf(Document::class, $document);
+        $now = new DateTimeImmutable('2026-12-17T09:00:00Z');
+        $id = '01a28000-0000-7000-8000-000000000042';
+        $rules->add(new Rule($id, 'Movie', $document, true, null, true, $now, $now));
+        $first = new Notification('r1', 'run:r1', 'First', null, null, Urgency::Normal);
+        $second = new Notification('r2', 'run:r2', 'Second', null, null, Urgency::Normal);
+
+        self::assertTrue($announcements->notifyPer($id, 'tt1', $first));
+        self::assertFalse($announcements->notifyPer($id, 'tt1', $second));
+        self::assertTrue($announcements->notifyPer($id, 'tt2', $second));
+        self::assertTrue($rules->get($id)?->enabled);
+        self::assertSame(2, $count());
+    }
+
+    /** @param Closure(): array{InMemoryAnnouncements|OutboxAnnouncements, Closure(): int, Rules} $adapter */
+    #[DataProvider('adapters')]
     public function testOnlyOneOfTwoQueuedAlertsCanNotify(Closure $adapter): void
     {
         [$announcements, $count, $rules] = $adapter();
@@ -89,6 +112,36 @@ final class AnnouncementsTest extends TestCase
         self::assertFalse($rules->get($id)?->enabled);
         self::assertFalse($announcements->notifyOnce($id, $second, $now));
         self::assertSame(1, $count());
+    }
+
+    public function testARolledBackNotificationLeavesTheKeyFree(): void
+    {
+        $pdo = self::postgres();
+        $outbox = new OutboxAnnouncements(new EventRecorder(new PdoOutbox($pdo), 'automations'), $pdo);
+        $id = '01a28000-0000-7000-8000-000000000042';
+        $document = DocumentCheck::read([
+            'trigger' => ['event' => 'sync.item.received'],
+            'steps' => [['notify' => ['title' => 'Ready', 'oncePer' => '{{ trigger.data.id }}']]],
+            'ruleKey' => 'movie_tt123',
+        ]);
+        self::assertInstanceOf(Document::class, $document);
+        $now = new DateTimeImmutable('2026-12-17T09:00:00Z');
+        $rules = new PostgresRules($pdo);
+        $rules->add(new Rule($id, 'Movie', $document, true, null, true, $now, $now));
+        $another = '01a28000-0000-7000-8000-000000000043';
+        $same = $rules->add(new Rule($another, 'Duplicate', $document, true, null, true, $now, $now));
+        self::assertSame($id, $same->id);
+        $notice = new Notification('r1', 'run:r1', 'Ready', null, null, Urgency::Normal);
+        $pdo->beginTransaction();
+        self::assertTrue($outbox->notifyPer($id, 'tt1', $notice));
+        $pdo->rollBack();
+        self::assertSame(0, self::outbox($pdo));
+        self::assertTrue($outbox->notifyPer($id, 'tt1', $notice));
+        $pdo->exec('DELETE FROM runs');
+        self::assertFalse($outbox->notifyPer($id, 'tt1', $notice));
+        $rules->delete($id);
+        $rules->add(new Rule($id, 'New', $document, true, null, true, $now, $now));
+        self::assertTrue($outbox->notifyPer($id, 'tt1', $notice));
     }
 
     public function testInsideAnOpenTransactionItJoinsIt(): void

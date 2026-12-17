@@ -61,7 +61,14 @@ final class DocumentCheck
             return new InvalidRule([new RuleProblem([], 'A rule is a map with a trigger and steps.')]);
         }
         /** @var array<string, mixed> $raw */
-        $this->unknownKeys($raw, ['trigger', 'steps'], []);
+        $this->unknownKeys($raw, ['trigger', 'steps', 'ruleKey'], []);
+        if (
+            array_key_exists('ruleKey', $raw) && (
+            !is_string($raw['ruleKey']) || preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D', $raw['ruleKey']) !== 1
+            )
+        ) {
+            $this->problem(['ruleKey'], 'A rule key is 1 to 100 letters, digits, dots, underscores or dashes.');
+        }
         $trigger = $this->trigger($raw['trigger'] ?? null);
         $steps = [];
         $list = $raw['steps'] ?? null;
@@ -317,7 +324,15 @@ final class DocumentCheck
                 'notify has a title, and may have text, link (an admin path, /videos), urgency and once.',
             );
         }
-        $this->unknownKeys($raw, ['title', 'text', 'link', 'urgency', 'once'], $path);
+        $this->unknownKeys($raw, ['title', 'text', 'link', 'urgency', 'once', 'oncePer'], $path);
+        $key = $raw['oncePer'] ?? null;
+        if (
+            array_key_exists('oncePer', $raw) && (
+            !is_string($key) || preg_match(Values::ONLY_A_REFERENCE, $key) !== 1 || array_key_exists('once', $raw)
+            )
+        ) {
+            $this->problem([...$path, 'oncePer'], 'Use one reference for oncePer and omit once.');
+        }
         $once = $raw['once'] ?? false;
         if (array_key_exists('once', $raw) && !is_bool($raw['once'])) {
             $this->problem([...$path, 'once'], 'once takes true or false.');
@@ -343,6 +358,7 @@ final class DocumentCheck
             is_string($link) ? $link : null,
             $urgency ?? Urgency::Normal,
             $once === true,
+            is_string($key) ? $key : null,
         );
     }
 
@@ -379,6 +395,13 @@ final class DocumentCheck
             $operand = $one[$operator->value];
             if (in_array($operator, [Operator::In, Operator::NotIn], true) && !is_array($operand)) {
                 $this->problem([...$at, $operator->value], "$operator->value takes a list.");
+            }
+            if (
+                in_array($operator, [Operator::HasAny, Operator::HasPhrase, Operator::LacksPhrase], true)
+                && (!is_array($operand) || !array_is_list($operand) || $operand === []
+                || !array_all($operand, static fn (mixed $v): bool => is_string($v) && trim($v) !== ''))
+            ) {
+                $this->problem([...$at, $operator->value], "$operator->value takes a non-empty list of texts.");
             }
             if ($operator === Operator::Matches && !is_string($operand)) {
                 $this->problem([...$at, $operator->value], 'matches takes a text pattern.');

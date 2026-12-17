@@ -24,5 +24,8 @@ interface Announcements
     public function notifyOnce(string $ruleId, Notification $notification, DateTimeImmutable $at): bool;
 
     /** @throws RuntimeException it could not be recorded */
+    public function notifyPer(string $ruleId, string $key, Notification $notification): bool;
+
+    /** @throws RuntimeException it could not be recorded */
     public function finished(Run $run): void;
 }

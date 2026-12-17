@@ -10,7 +10,7 @@ use RuntimeException;
 interface Rules
 {
     /** @throws RuntimeException the store is down */
-    public function add(Rule $rule): void;
+    public function add(Rule $rule): Rule;
 
     /** @throws RuntimeException the store is down */
     public function save(Rule $rule): void;
