@@ -7,7 +7,7 @@ namespace App\Domain;
 /**
  * `notify`: a notification on the owner's phone, through the platform's notifier: a title, a line
  * of text, a link into the admin app (a path, `/videos?video=…`), how urgent. Each may hold
- * references.
+ * references. With once set, the first automatic notification turns the rule off.
  */
 final readonly class NotifyStep implements Step
 {
@@ -19,6 +19,7 @@ final readonly class NotifyStep implements Step
         public ?string $text,
         public ?string $link,
         public Urgency $urgency,
+        public bool $once,
     ) {
     }
 }

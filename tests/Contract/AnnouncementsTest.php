@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 namespace App\Tests\Contract;
 
+use App\Domain\Document;
+use App\Domain\DocumentCheck;
 use App\Domain\Notification;
+use App\Domain\Rule;
+use App\Domain\Rules;
 use App\Domain\Urgency;
 use App\Infrastructure\Events\OutboxAnnouncements;
 use App\Infrastructure\InMemory\InMemoryAnnouncements;
+use App\Infrastructure\InMemory\InMemoryRules;
 use App\Infrastructure\Postgres\Connection;
+use App\Infrastructure\Postgres\PostgresRules;
 use Closure;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Safe\DateTimeImmutable;
 use Tkotosz\CloudEventsOutbox\EventRecorder;
 use Tkotosz\CloudEventsOutbox\Pdo\PdoOutbox;
 use Turnout\Database\Migrations;
@@ -26,19 +33,20 @@ final class AnnouncementsTest extends TestCase
 {
     private static ?PDO $pdo = null;
 
-    /** @return iterable<string, array{Closure(): array{InMemoryAnnouncements|OutboxAnnouncements, Closure(): int}}> */
+    /** @return iterable<string, array{Closure(): array{InMemoryAnnouncements|OutboxAnnouncements, Closure(): int, Rules}}> */
     public static function adapters(): iterable
     {
         yield 'in memory' => [static function (): array {
-            $announcements = new InMemoryAnnouncements();
+            $rules = new InMemoryRules();
+            $announcements = new InMemoryAnnouncements($rules);
 
-            return [$announcements, static fn (): int => count($announcements->notifications)];
+            return [$announcements, static fn (): int => count($announcements->notifications), $rules];
         }];
         yield 'outbox in PostgreSQL' => [static function (): array {
             $pdo = self::postgres();
             $outbox = new OutboxAnnouncements(new EventRecorder(new PdoOutbox($pdo), 'automations'), $pdo);
 
-            return [$outbox, static fn (): int => self::outbox($pdo)];
+            return [$outbox, static fn (): int => self::outbox($pdo), new PostgresRules($pdo)];
         }];
     }
 
@@ -50,7 +58,7 @@ final class AnnouncementsTest extends TestCase
         }
     }
 
-    /** @param Closure(): array{InMemoryAnnouncements|OutboxAnnouncements, Closure(): int} $adapter */
+    /** @param Closure(): array{InMemoryAnnouncements|OutboxAnnouncements, Closure(): int, Rules} $adapter */
     #[DataProvider('adapters')]
     public function testANotificationIsRecordedOutsideATransaction(Closure $adapter): void
     {
@@ -58,6 +66,28 @@ final class AnnouncementsTest extends TestCase
 
         $announcements->notify(new Notification('r1', 'run:r1:ready', 'Ready', null, '/videos', Urgency::Low));
 
+        self::assertSame(1, $count());
+    }
+
+    /** @param Closure(): array{InMemoryAnnouncements|OutboxAnnouncements, Closure(): int, Rules} $adapter */
+    #[DataProvider('adapters')]
+    public function testOnlyOneOfTwoQueuedAlertsCanNotify(Closure $adapter): void
+    {
+        [$announcements, $count, $rules] = $adapter();
+        $document = DocumentCheck::read([
+            'trigger' => ['event' => 'sync.item.received'],
+            'steps' => [['notify' => ['title' => 'Ready', 'once' => true]]],
+        ]);
+        self::assertInstanceOf(Document::class, $document);
+        $now = new DateTimeImmutable('2026-12-17T09:00:00Z');
+        $id = '01a28000-0000-7000-8000-000000000042';
+        $rules->add(new Rule($id, 'Movie', $document, true, null, true, $now, $now));
+        $first = new Notification('r1', 'run:r1', 'First', null, null, Urgency::Normal);
+        $second = new Notification('r2', 'run:r2', 'Second', null, null, Urgency::Normal);
+
+        self::assertTrue($announcements->notifyOnce($id, $first, $now));
+        self::assertFalse($rules->get($id)?->enabled);
+        self::assertFalse($announcements->notifyOnce($id, $second, $now));
         self::assertSame(1, $count());
     }
 

@@ -360,3 +360,35 @@ Feature: Run a rule's steps
     Then the run is waiting
     When 31 minutes pass
     Then the run failed: "Step render failed 4 times: No service offers the tool wornways_render now."
+
+  Scenario: A one-time movie alert waits for the right release and switches itself off
+    Given the services publish "sync.item.received"
+    And the owner has the rule "Movie":
+      """
+      trigger: { event: sync.item.received }
+      steps:
+        - check:
+            - { value: "{{ trigger.data.source }}", equals: ncore }
+            - { value: "{{ trigger.data.fields.category.0 }}", matches: "Film*" }
+            - { value: "{{ trigger.data.title }}", matches: "*Paper*Kites*2026*1080p*" }
+        - notify: { once: true, title: Ready, link: "/sources?item={{ trigger.data.id }}" }
+      """
+    When the event "sync.item.received" arrives with:
+      """
+      { source: ncore, id: i1, title: Paper.Kites.2026.720p, fields: { category: ["Film (ENG)"] } }
+      """
+    Then the owner is not notified
+    And the rule "Movie" is on, not paused
+    When 2 minutes pass
+    When the event "sync.item.received" arrives with:
+      """
+      { source: ncore, id: i2, title: PAPER.KITES.2026.1080p, fields: { category: ["Film (HUN HD)"] } }
+      """
+    Then the notification "Ready" links to "/sources?item=i2"
+    And the rule "Movie" switched itself off
+    And the run succeeded
+    When the event "sync.item.received" arrives with:
+      """
+      { source: ncore, id: i3, title: Paper.Kites.2026.1080p.v2, fields: { category: ["Film (ENG)"] } }
+      """
+    Then the owner is notified only once

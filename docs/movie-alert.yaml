@@ -1,0 +1,11 @@
+trigger: { event: sync.item.received }
+steps:
+  - check:
+      - { value: "{{ trigger.data.source }}", equals: ncore }
+      - { value: "{{ trigger.data.fields.category.0 }}", matches: "Film*" }
+      - { value: "{{ trigger.data.title }}", matches: "*Paper*Kites*2026*1080p*" }
+  - notify:
+      once: true
+      title: Paper Kites is available
+      text: "{{ trigger.data.title }}"
+      link: "/sources?item={{ trigger.data.id }}"

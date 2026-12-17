@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain;
 
+use DateTimeImmutable;
 use RuntimeException;
 
 /**
@@ -14,6 +15,13 @@ interface Announcements
 {
     /** @throws RuntimeException it could not be recorded */
     public function notify(Notification $notification): void;
+
+    /**
+     * Turn off an enabled rule and record the notification together. False if another run got there first.
+     *
+     * @throws RuntimeException it could not be recorded
+     */
+    public function notifyOnce(string $ruleId, Notification $notification, DateTimeImmutable $at): bool;
 
     /** @throws RuntimeException it could not be recorded */
     public function finished(Run $run): void;

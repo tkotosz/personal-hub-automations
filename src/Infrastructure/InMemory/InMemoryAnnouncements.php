@@ -7,6 +7,7 @@ namespace App\Infrastructure\InMemory;
 use App\Domain\Announcements;
 use App\Domain\Notification;
 use App\Domain\Run;
+use DateTimeImmutable;
 
 /** What the app would announce, only listed: for the application tests. */
 final class InMemoryAnnouncements implements Announcements
@@ -16,6 +17,23 @@ final class InMemoryAnnouncements implements Announcements
 
     /** @var list<string> each run finished, `<run id> <status>` */
     public array $finished = [];
+
+    public function __construct(private readonly InMemoryRules $rules)
+    {
+    }
+
+    public function notifyOnce(string $ruleId, Notification $notification, DateTimeImmutable $at): bool
+    {
+        $rule = $this->rules->get($ruleId);
+        if ($rule === null || !$rule->enabled) {
+            return false;
+        }
+        $rule->switch(false, $at);
+        $this->rules->save($rule);
+        $this->notify($notification);
+
+        return true;
+    }
 
     public function notify(Notification $notification): void
     {

@@ -17,6 +17,7 @@ enum Operator: string
     case NotIn = 'notIn';
     case Exists = 'exists';
     case Contains = 'contains';
+    case Matches = 'matches';
     case GreaterThan = 'greaterThan';
     case LessThan = 'lessThan';
     case Within = 'within';

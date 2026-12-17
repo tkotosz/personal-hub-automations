@@ -44,6 +44,12 @@ final class ValuesTest extends TestCase
         yield 'not in' => [Operator::NotIn, 'cycling', ['running'], true];
         yield 'exists: empty text is none' => [Operator::Exists, '', true, false];
         yield 'exists false: null' => [Operator::Exists, null, false, true];
+        yield 'dots and case' => [Operator::Matches, 'Éj.Fény.1080p', 'éj*fény*', true];
+        yield 'punctuation is literal' => [Operator::Matches, 'aXb', 'a.b', false];
+        yield 'no overlap' => [Operator::Matches, 'abba', 'abb*ba', false];
+        yield 'ends anchored' => [Operator::Matches, 'ababa', 'a*b', false];
+        yield 'star may be empty' => [Operator::Matches, 'film', 'Fi**lm', true];
+        yield 'no value' => [Operator::Matches, null, '*', false];
         yield 'contains text' => [Operator::Contains, 'Morning ride', 'ride', true];
         yield 'contains in list' => [Operator::Contains, ['a', 'b'], 'b', true];
         yield 'greater number' => [Operator::GreaterThan, 10, '9.5', true];

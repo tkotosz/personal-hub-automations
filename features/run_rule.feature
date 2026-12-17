@@ -63,3 +63,18 @@ Feature: Run a rule by hand
       """
       id: a9
       """
+
+  Scenario: Testing a one-time event alert leaves it on
+    Given the owner has the rule "Test alert":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - notify: { title: Ready, once: true }
+      """
+    When the owner runs "Test alert" with:
+      """
+      id: test
+      """
+    And the worker takes up the runs
+    Then the owner is notified only once
+    And the rule "Test alert" is on, not paused

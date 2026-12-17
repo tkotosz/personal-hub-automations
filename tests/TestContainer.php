@@ -52,7 +52,7 @@ final class TestContainer
     {
         $rules = new InMemoryRules();
         $runs = new InMemoryRuns();
-        $announcements = new InMemoryAnnouncements();
+        $announcements = new InMemoryAnnouncements($rules);
         $catalog = new StandInCatalog();
         $calls = new StandInServices();
         $clock = new SettableClock();
