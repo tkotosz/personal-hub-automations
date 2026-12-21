@@ -14,6 +14,7 @@ use App\Domain\ReminderSpec;
 use App\Domain\RuleProblem;
 use App\Domain\Run;
 use App\Domain\Scheduler;
+use App\Domain\Withdrawal;
 use DateTimeImmutable;
 use Psr\Clock\ClockInterface;
 
@@ -119,11 +120,24 @@ final readonly class ReminderManager
         ++$r->revision;
         $r->status = 'CANCELLED';
         $r->next = $r->snooze = null;
+        $this->withdraw($r->answered('Cancelled', null, false));
         $this->put($r);
     }
 
-    public function act(string $id, string $occurrence, string $action, ?string $until): Reminder|InvalidRule
+    private function withdraw(?Withdrawal $withdrawal): void
     {
+        if ($withdrawal !== null) {
+            $this->events->withdraw($withdrawal);
+        }
+    }
+
+    public function act(
+        string $id,
+        string $occurrence,
+        string $action,
+        ?string $until,
+        bool $fromNotification = false
+    ): Reminder|InvalidRule {
         $r = $this->store->get($id);
         if ($r === null || $r->occurrence() !== $occurrence || $r->status !== 'OPEN') {
             return self::problem('occurrence', 'Missing, closed or stale occurrence.');
@@ -148,6 +162,7 @@ final readonly class ReminderManager
             $r->plan($now, false);
         }
         ++$r->revision;
+        $this->withdraw($r->answered($action === 'done' ? 'Done' : 'Snoozed', $now, $fromNotification));
         $this->put($r);
         return $r;
     }

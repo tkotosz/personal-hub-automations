@@ -7,6 +7,9 @@ namespace App\Tests\Ports\Http;
 use App\Application\ListRules\Data\RulesQuery;
 use App\Application\ListRules\ListRules;
 use App\Application\ListRules\ReadModel\RulePage;
+use App\Application\ManageReminder\Data\Request;
+use App\Application\ManageReminder\Data\Result;
+use App\Application\ManageReminder\ManageReminder;
 use App\Application\RunRule\Data\HandRun;
 use App\Application\RunRule\RunRule;
 use App\Application\SaveRule\Data\RuleInput;
@@ -111,6 +114,38 @@ final class AdminGraphQLEndpointTest extends TestCase
         );
         $first = self::errors($list, 'runAutomationRule')[0] ?? null;
         self::assertSame('INVALID_INPUTS', is_array($first) ? $first['code'] ?? null : null);
+    }
+
+    public function testAnswersFromTheNotificationPassTheFlagOn(): void
+    {
+        $done = StandIn::giving(new Result([['id' => 'r1']]));
+        $snooze = StandIn::giving(new Result([['id' => 'r1']]));
+        $plain = StandIn::giving(new Result([['id' => 'r1']]));
+
+        $answer = self::send(self::query(
+            'mutation { doneAutomationReminder(id: "r1", occurrence: "2027-03-15@2", fromNotification: true)'
+            . ' { reminder { id } userErrors { message } } }',
+        ), [ManageReminder::class => $done]);
+        self::send(self::query(
+            'mutation { snoozeAutomationReminder(id: "r1", occurrence: "2027-03-15@2",'
+            . ' until: "2027-03-16T09:00:00Z", fromNotification: true) { reminder { id } } }',
+        ), [ManageReminder::class => $snooze]);
+        self::send(self::query(
+            'mutation { doneAutomationReminder(id: "r1", occurrence: "2027-03-15@2") { reminder { id } } }',
+        ), [ManageReminder::class => $plain]);
+
+        self::assertEquals(new Request('done', [
+            'id' => 'r1', 'occurrence' => '2027-03-15@2', 'fromNotification' => true,
+        ]), $done->received());
+        self::assertEquals(new Request('snooze', [
+            'id' => 'r1', 'occurrence' => '2027-03-15@2', 'until' => '2027-03-16T09:00:00Z',
+            'fromNotification' => true,
+        ]), $snooze->received());
+        self::assertEquals(new Request('done', ['id' => 'r1', 'occurrence' => '2027-03-15@2']), $plain->received());
+        self::assertSame(
+            ['data' => ['doneAutomationReminder' => ['reminder' => ['id' => 'r1'], 'userErrors' => []]]],
+            Responses::json($answer),
+        );
     }
 
     public function testListsPageByOffset(): void

@@ -243,8 +243,8 @@ type Mutation {
   resolveAutomationRun(id: ID!, decision: AutomationResolution!, result: JSON): AutomationRunPayload!
   createAutomationReminder(definition: JSON!, key: String): AutomationReminderPayload!
   updateAutomationReminder(id: ID!, occurrence: String!, definition: JSON!, newOccurrence: Boolean): AutomationReminderPayload!
-  doneAutomationReminder(id: ID!, occurrence: String!): AutomationReminderPayload!
-  snoozeAutomationReminder(id: ID!, occurrence: String!, until: String!): AutomationReminderPayload!
+  doneAutomationReminder(id: ID!, occurrence: String!, fromNotification: Boolean): AutomationReminderPayload!
+  snoozeAutomationReminder(id: ID!, occurrence: String!, until: String!, fromNotification: Boolean): AutomationReminderPayload!
   cancelAutomationReminder(id: ID!, occurrence: String!): AutomationReminderPayload!
   upsertAutomationReminder(key: String!, sourceRevision: Int!, definition: JSON!, newOccurrence: Boolean): AutomationReminderPayload!
   withdrawAutomationReminder(key: String!, sourceRevision: Int!): AutomationReminderPayload!

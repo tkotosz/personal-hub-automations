@@ -7,6 +7,7 @@ namespace App\Infrastructure\Events;
 use App\Domain\Announcements;
 use App\Domain\Notification;
 use App\Domain\Run;
+use App\Domain\Withdrawal;
 use App\Infrastructure\RunRecords;
 use DateTimeImmutable;
 use PDO;
@@ -17,7 +18,7 @@ use Tkotosz\CloudEventsOutbox\EventRecorder;
 /**
  * The announcements recorded in the outbox (on the service's database connection: in the
  * transaction open there, or in one of their own), for the worker to send: `automations.notification.requested`
- * (personal-hub contract/notifications.md) and `automations.run.finished` (`{ id, ruleId, status }`).
+ * and `.withdrawn` (personal-hub contract/notifications.md) and `automations.run.finished` (`{ id, ruleId, status }`).
  */
 final readonly class OutboxAnnouncements implements Announcements
 {
@@ -28,6 +29,11 @@ final readonly class OutboxAnnouncements implements Announcements
     public function notify(Notification $notification): void
     {
         $this->record('automations.notification.requested', $notification->subject, $notification->data());
+    }
+
+    public function withdraw(Withdrawal $withdrawal): void
+    {
+        $this->record('automations.notification.withdrawn', $withdrawal->subject, $withdrawal->data());
     }
 
     public function notifyPer(string $ruleId, string $key, Notification $notification): bool
