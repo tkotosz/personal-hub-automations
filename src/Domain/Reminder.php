@@ -25,6 +25,7 @@ final class Reminder
         public ?int $snooze = null,
         public bool $repeat = false,
         public array $completed = [],
+        public bool $alerted = false,
     ) {
     }
 
@@ -49,7 +50,8 @@ final class Reminder
         /**
          * @var array{
          *    id:string,source:string,key:string,spec:ReminderSpec,day:string,revision:int,
-         *    sourceRevision:int,status:string,next:?int,snooze:?int,repeat:bool,completed:list<string>
+         *    sourceRevision:int,status:string,next:?int,snooze:?int,repeat:bool,completed:list<string>,
+         *    alerted?:bool
          * } $row
          */
         return new self(...$row);
@@ -168,6 +170,7 @@ final class Reminder
         $snooze = Duration::from($raw['snooze'] ?? null) ?? Duration::days(1);
         $expiresIn = Duration::from($raw['expiresIn'] ?? null);
         $base = "/automations/reminders/$this->id";
+        $this->alerted = true;
         return new Notification(
             $this->id,
             "reminder:$this->id:$this->day:$slot:$this->revision",
@@ -187,6 +190,33 @@ final class Reminder
                     'link' => "$base/snooze?occurrence=$occurrence&for=" . rawurlencode($snooze->asString()),
                 ],
             ]
+        );
+    }
+
+    /**
+     * The reminder was answered (`Done`, `Snoozed` or `Cancelled`): the withdrawal of its alert, if one
+     * was requested since the last answer and the answer did not come from the notification itself.
+     * Either way no alert is out any more.
+     */
+    public function answered(string $answer, ?DateTimeImmutable $now, bool $fromNotification): ?Withdrawal
+    {
+        $alerted = $this->alerted;
+        $this->alerted = false;
+        if (!$alerted || $fromNotification) {
+            return null;
+        }
+        $text = null;
+        if ($answer === 'Snoozed' && $this->snooze !== null && $now !== null) {
+            $until = $now->setTimestamp($this->snooze)->setTimezone($this->spec->zone);
+            $sameDay = $until->format('Y-m-d') === $now->setTimezone($this->spec->zone)->format('Y-m-d');
+            $text = 'Snoozed until ' . $until->format($sameDay ? 'H:i' : 'D j M H:i');
+        }
+        return new Withdrawal(
+            $this->id,
+            "withdraw:reminder:$this->id:$this->revision",
+            "reminder:$this->id",
+            "$answer: " . $this->spec->title,
+            $text
         );
     }
 

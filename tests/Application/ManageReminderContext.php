@@ -11,6 +11,7 @@ use App\Domain\InvalidRule;
 use App\Domain\Notification;
 use App\Domain\Reminder;
 use App\Domain\Reminders;
+use App\Domain\Withdrawal;
 use App\Infrastructure\InMemory\InMemoryAnnouncements;
 use Behat\Behat\Context\Context;
 use Behat\Gherkin\Node\PyStringNode;
@@ -185,6 +186,64 @@ final class ManageReminderContext implements Context
             'id' => $this->current()->id,
             'occurrence' => is_string($query['occurrence'] ?? null) ? $query['occurrence'] : '',
         ]));
+    }
+
+    #[When('I press Done on the last reminder in the notification')]
+    public function pressDoneInNotification(): void
+    {
+        $query = [];
+        parse_str((string) parse_url($this->button('Done')['link'], PHP_URL_QUERY), $query);
+        $this->execute(new Request('done', [
+            'id' => $this->current()->id,
+            'occurrence' => is_string($query['occurrence'] ?? null) ? $query['occurrence'] : '',
+            'fromNotification' => true,
+        ]));
+    }
+
+    #[When('I cancel it')]
+    public function cancel(): void
+    {
+        $r = $this->current();
+        $this->execute(new Request('cancel', ['id' => $r->id, 'occurrence' => $r->occurrence()]));
+    }
+
+    private function lastWithdrawal(): Withdrawal
+    {
+        $withdrawals = $this->events->withdrawals;
+        Assert::notEmpty($withdrawals);
+        return $withdrawals[array_key_last($withdrawals)];
+    }
+
+    #[Then('the alert is withdrawn as :title')]
+    public function withdrawn(string $title): void
+    {
+        $withdrawal = $this->lastWithdrawal();
+        Assert::same($withdrawal->title, $title);
+        Assert::same($withdrawal->group, 'reminder:' . $this->current()->id);
+    }
+
+    #[Then('the withdrawal says :text')]
+    public function withdrawalSays(string $text): void
+    {
+        Assert::same($this->lastWithdrawal()->text, $text);
+    }
+
+    #[Then('the withdrawal says nothing more')]
+    public function withdrawalSaysNothing(): void
+    {
+        Assert::null($this->lastWithdrawal()->text);
+    }
+
+    #[Then('nothing is withdrawn')]
+    public function nothingWithdrawn(): void
+    {
+        Assert::same($this->events->withdrawals, []);
+    }
+
+    #[Then(':count alerts have been withdrawn')]
+    public function withdrawals(int $count): void
+    {
+        Assert::count($this->events->withdrawals, $count);
     }
 
     #[Then('the reminder is finished')]

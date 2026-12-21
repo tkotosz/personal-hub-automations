@@ -168,6 +168,15 @@ the one shown), `sticky` as the reminder says, and two buttons: Done and Snooze 
 reminder in. Its tap link is the reminder's own `link`, else `/automations/reminders/<id>`. An
 hourly repeat is also `silent` and expires one hour after it is requested.
 
+When a reminder with an alert out (one requested since it was last answered) is done, snoozed or
+cancelled (also withdrawn by its source), the same transaction records
+`automations.notification.withdrawn` for group `reminder:<id>`, titled "Done: <title>",
+"Snoozed: <title>" or "Cancelled: <title>"; a snooze adds "Snoozed until 09:00" (the reminder's
+zone, with the weekday and date when not the same day). A reminder answered with no alert out
+publishes nothing. `doneAutomationReminder` and `snoozeAutomationReminder` take `fromNotification:
+true` when the answer came from the notification's own button: nothing is published (that device
+closed it already), but the alert counts as answered. The MCP tools leave it out.
+
 `automationAgenda(from:, to:, first:, after:)` accepts local dates up to 366
 days apart and returns one entry per occurrence, including open overdue items.
 Read `automationReminder(id:)` for the latest `occurrence` token. Supply that
@@ -236,8 +245,8 @@ overdue work, pending retries, schedule warnings and runs by status, including
   `automations.notification.requested` carries the notification and a stable
   `dedupeKey`. A successful step means requested. Notifier handles delivery,
   fallback, quiet hours and history. Omit the link for the notifications screen.
-  Queued notices may still arrive after Done or Snooze. Buttons, dismissal,
-  replacement, retraction and reminder pages require future Notifier/Admin work.
+  `automations.notification.withdrawn` (`dedupeKey`, `group`, `title`, `text`) tells the notifier a
+  reminder's alert is settled: see "Reminders" below.
   Other services can still request immediate notifications directly.
 
 ## Running it

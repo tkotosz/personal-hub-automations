@@ -165,3 +165,84 @@ Feature: One reminder per obligation
     Then its next alert is "2027-03-15T10:00:00.000Z"
     When I change only its snooze to "15m"
     Then its next alert is "2027-03-15T10:00:00.000Z"
+
+  Scenario Outline: A reminder answered after its alert withdraws the alert
+    Given it is "2027-03-15T08:00:00Z"
+    And the reminder is:
+      """
+      title: Call dentist
+      date: "2027-03-15"
+      time: "09:00"
+      sticky: true
+      """
+    When 1 hours pass
+    And <answer>
+    Then the alert is withdrawn as "<title>"
+    And <text>
+
+    Examples:
+      | answer                                    | title                  | text                                  |
+      | I finish this occurrence                  | Done: Call dentist     | the withdrawal says nothing more      |
+      | I cancel it                               | Cancelled: Call dentist | the withdrawal says nothing more      |
+      | I snooze it until "2027-03-15T13:30:00Z"  | Snoozed: Call dentist  | the withdrawal says "Snoozed until 14:30" |
+      | I snooze it until "2027-03-16T09:00:00Z"  | Snoozed: Call dentist  | the withdrawal says "Snoozed until Tue 16 Mar 10:00" |
+
+  Scenario: Finishing from the notification's own button withdraws nothing
+    Given it is "2027-03-15T08:00:00Z"
+    And the reminder is:
+      """
+      title: Call dentist
+      date: "2027-03-15"
+      time: "09:00"
+      sticky: true
+      """
+    When 1 hours pass
+    And I press Done on the last reminder in the notification
+    Then the reminder is finished
+    And nothing is withdrawn
+
+  Scenario: A reminder answered before any alert withdraws nothing
+    Given it is "2027-03-15T07:00:00Z"
+    And the reminder is:
+      """
+      title: Call dentist
+      date: "2027-03-15"
+      time: "09:00"
+      """
+    When I finish this occurrence
+    Then nothing is withdrawn
+
+  Scenario: A second answer without a new alert withdraws nothing more
+    Given it is "2027-03-15T08:00:00Z"
+    And the reminder is:
+      """
+      title: Call dentist
+      date: "2027-03-15"
+      time: "09:00"
+      """
+    When 1 hours pass
+    And I snooze it until "2027-03-15T13:30:00Z"
+    And I snooze it until "2027-03-15T14:30:00Z"
+    Then 1 alerts have been withdrawn
+
+  Scenario: A new alert after a snooze is withdrawn again when it is answered
+    Given it is "2027-03-15T08:00:00Z"
+    And the reminder is:
+      """
+      title: Call dentist
+      date: "2027-03-15"
+      time: "09:00"
+      """
+    When 1 hours pass
+    And I snooze it until "2027-03-15T13:30:00Z"
+    And 5 hours pass
+    And I finish this occurrence
+    Then the alert is withdrawn as "Done: Call dentist"
+    And 2 alerts have been withdrawn
+
+  Scenario: A source withdrawing a reminder after its alert withdraws it as cancelled
+    Given it is "2027-03-01T07:00:00Z"
+    When inventory sends revision 1 due "2027-03-10"
+    And 10 days pass
+    And inventory withdraws the warranty
+    Then the alert is withdrawn as "Cancelled: Warranty"

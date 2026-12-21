@@ -51,7 +51,8 @@ final readonly class Manage
                 $id ?? '',
                 $occurrence ?? '',
                 $request->action,
-                is_string($a['until'] ?? null) ? $a['until'] : null
+                is_string($a['until'] ?? null) ? $a['until'] : null,
+                ($a['fromNotification'] ?? false) === true
             ),
         };
         return $r instanceof InvalidRule ? $r : new Result($r === null ? [] : [$r->view()]);

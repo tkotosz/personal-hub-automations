@@ -7,6 +7,7 @@ namespace App\Infrastructure\InMemory;
 use App\Domain\Announcements;
 use App\Domain\Notification;
 use App\Domain\Run;
+use App\Domain\Withdrawal;
 use DateTimeImmutable;
 
 /** What the app would announce, only listed: for the application tests. */
@@ -14,6 +15,9 @@ final class InMemoryAnnouncements implements Announcements
 {
     /** @var list<Notification> */
     public array $notifications = [];
+
+    /** @var list<Withdrawal> */
+    public array $withdrawals = [];
 
     /** @var list<string> each run finished, `<run id> <status>` */
     public array $finished = [];
@@ -56,6 +60,16 @@ final class InMemoryAnnouncements implements Announcements
             }
         }
         $this->notifications[] = $notification;
+    }
+
+    public function withdraw(Withdrawal $withdrawal): void
+    {
+        foreach ($this->withdrawals as $sent) {
+            if ($sent->dedupeKey === $withdrawal->dedupeKey) {
+                return;
+            }
+        }
+        $this->withdrawals[] = $withdrawal;
     }
 
     public function finished(Run $run): void

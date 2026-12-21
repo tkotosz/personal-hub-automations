@@ -8,7 +8,7 @@ use DateTimeImmutable;
 use RuntimeException;
 
 /**
- * What the app tells the rest of the hub, as events: notifications for the owner, and a run
+ * What the app tells the rest of the hub, as events: notifications for the owner and their withdrawal, and a run
  * finished (`automations.run.finished`, so a rule can react to another's end).
  */
 interface Announcements
@@ -25,6 +25,9 @@ interface Announcements
 
     /** @throws RuntimeException it could not be recorded */
     public function notifyPer(string $ruleId, string $key, Notification $notification): bool;
+
+    /** @throws RuntimeException it could not be recorded */
+    public function withdraw(Withdrawal $withdrawal): void;
 
     /** @throws RuntimeException it could not be recorded */
     public function finished(Run $run): void;
