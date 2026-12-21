@@ -128,7 +128,7 @@ query AutomationsAgenda($from: String!, $to: String!, $first: Int, $after: Strin
 }
 
 mutation AutomationsCreateReminder($definition: JSON!, $key: String)
-@mcpTool(name: "automations_create_reminder", description: "Create a reminder with title, date YYYY-MM-DD, optional time HH:MM, zone, type at/event/deadline, repeat (cron day month weekday), link and sticky. Reuse key on replay.") {
+@mcpTool(name: "automations_create_reminder", description: "Create a reminder with title, date YYYY-MM-DD, optional time HH:MM, zone, type at/event/deadline, repeat (cron day month weekday), link, sticky and snooze (how long the notification's Snooze button snoozes: 15m, 1h, 1d; default 1d). Reuse key on replay.") {
   createAutomationReminder(definition: $definition, key: $key) {
     reminder { id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition } userErrors { path code message }
   }

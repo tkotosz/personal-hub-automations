@@ -48,6 +48,7 @@ final readonly class ReminderSpec
             'link' => Notification::link(...), 'channels' => Notification::channel(...),
             'urgency' => static fn (mixed $v): bool => is_string($v) && Urgency::tryFrom($v) !== null,
             'expiresIn' => static fn (mixed $v): bool => Duration::from($v) !== null,
+            'snooze' => static fn (mixed $v): bool => Duration::from($v) !== null,
             'steps' => static fn (mixed $v): bool => is_array($v) && array_is_list($v)
                 && count($v) > 0 && count($v) <= 50
                 && array_all($v, static fn (mixed $s): bool => is_array($s)
