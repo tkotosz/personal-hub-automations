@@ -4,19 +4,25 @@ declare(strict_types=1);
 
 namespace App\Application\Shared;
 
+use App\Domain\ActionStep;
 use App\Domain\Announcements;
+use App\Domain\CallAnswer;
 use App\Domain\CallStep;
 use App\Domain\Catalog;
 use App\Domain\CheckStep;
 use App\Domain\DelayStep;
 use App\Domain\Duration;
+use App\Domain\Ids;
+use App\Domain\InvalidRule;
 use App\Domain\Notification;
 use App\Domain\NotifyStep;
+use App\Domain\Privacy;
 use App\Domain\Rule;
 use App\Domain\Rules;
 use App\Domain\Run;
 use App\Domain\Runs;
 use App\Domain\RunStatus;
+use App\Domain\Scheduler;
 use App\Domain\Services;
 use App\Domain\Step;
 use App\Domain\StepRecord;
@@ -25,6 +31,7 @@ use App\Domain\Urgency;
 use App\Domain\WaitFor;
 use App\Domain\WaitStep;
 use DateTimeImmutable;
+use Psr\Clock\ClockInterface;
 use RuntimeException;
 
 use function Safe\json_encode;
@@ -32,7 +39,7 @@ use function Safe\json_encode;
 /**
  * A run taken as far as it can go now: step after step until one has to wait (an event, a delay, a
  * retry's pause) or the run ends. The run is saved after every step, so a restart goes on from
- * the step at hand. A call that could not be run is tried again after 1, 5 and 25 minutes, then
+ * the step at hand. Unavailable tools and failed reads retry after 1, 5 and 25 minutes, then
  * the run fails, and so is one refused only with userErrors the step retries (`retryErrors`); any
  * other userError fails it at once (unless the step accepts its code). A run that
  * fails or times out notifies the owner when its rule says so (on by default); every end is
@@ -45,6 +52,10 @@ final readonly class RunSteps
     public const array RETRY_PAUSES = [60, 300, 1500];
 
     public function __construct(
+        private ReminderManager $reminders,
+        private Scheduler $scheduler,
+        private ClockInterface $clock,
+        private Ids $ids,
         private Rules $rules,
         private Runs $runs,
         private Catalog $catalog,
@@ -57,34 +68,84 @@ final readonly class RunSteps
     /** @throws RuntimeException a store is down (the run is taken up again in a later round) */
     public function advance(Run $run, DateTimeImmutable $now): void
     {
-        $rule = $this->rules->get($run->ruleId);
-        if ($rule === null) {
-            $this->end($run, null, RunStatus::Cancelled, $now, 'Its rule was deleted.');
+        while (true) {
+            $work = $this->scheduler->atomic(fn () => $this->claim($run->id, max($now, $this->clock->now())));
+            if ($work === null) {
+                return;
+            }
+            try {
+                $answer = $this->services->call($work->tool, $work->inputs, $run->id . ':' . $work->step->id);
+            } catch (RuntimeException $exception) {
+                $answer = $exception;
+            }
+            $this->scheduler->atomic(function () use ($work, $answer): void {
+                $current = $this->runs->get($work->run->id);
+                if (
+                    $current === null || $current->dispatch !== $work->run->dispatch
+                    || $current->resumeAt <= $this->clock->now()
+                ) {
+                    return;
+                }
+                $rule = $this->rules->get($current->ruleId);
+                if ($rule === null) {
+                    return;
+                }
+                $this->complete($current, $rule, $work, $answer, $this->clock->now());
+                $this->runs->save($current);
+            });
+        }
+    }
 
-            return;
+    private function claim(string $id, DateTimeImmutable $now): ?Dispatch
+    {
+        $run = $this->runs->get($id);
+        if ($run === null || $run->status->finished() || $run->status === RunStatus::Uncertain) {
+            return null;
+        }
+        if ($run->dispatch !== null) {
+            if ($run->resumeAt > $now) {
+                return null;
+            }
+            if ($run->unsafe) {
+                $run->uncertain();
+                $this->runs->save($run);
+                return null;
+            }
+            $run->dispatch = null;
+        }
+        $rule = $this->rules->get($run->ruleId);
+        if (
+            $rule === null || (!$rule->enabled && $rule->pausedReason === null
+            && ($run->trigger['kind'] ?? '') !== 'manual')
+        ) {
+            $this->end($run, null, RunStatus::Cancelled, $now, 'Its rule is unavailable.');
+            return null;
         }
         if ($run->tooOld($now)) {
-            $this->end($run, $rule, RunStatus::TimedOut, $now, 'Stopped after ' . Run::MAX_DAYS . ' days.');
-
-            return;
+            $this->end($run, $rule, RunStatus::TimedOut, $now, "Stopped after $run->lifetime days.");
+            return null;
         }
         while (!$run->status->finished()) {
-            $step = $rule->document->steps[$run->next] ?? null;
+            $step = $run->snapshot?->steps[$run->next] ?? null;
             if ($step === null) {
                 $this->end($run, $rule, RunStatus::Succeeded, $now, null);
-
-                return;
+                return null;
             }
             if ($run->status === RunStatus::Waiting) {
                 if (!$this->waitOver($run, $rule, $step, $now)) {
-                    return;
+                    return null;
                 }
-                // the wait is over: the next step is due (or, for a retry, the same one again)
                 continue;
+            }
+            if ($step instanceof CallStep && $run->values()->hold($step->if, $now)) {
+                $work = $this->prepare($run, $rule, $step, $now);
+                $this->runs->save($run);
+                return $work;
             }
             $this->step($run, $rule, $step, $now);
             $this->runs->save($run);
         }
+        return null;
     }
 
     /**
@@ -95,14 +156,17 @@ final readonly class RunSteps
      * @return bool whether it matched
      * @throws RuntimeException a store is down
      */
-    public function eventArrived(Run $run, array $event, DateTimeImmutable $now): bool
+    public function eventArrived(Run $run, array $event, DateTimeImmutable $now, int $seq): bool
     {
-        $values = $run->values();
-        $matched = array_filter($run->waitingFor, static fn (WaitFor $wait): bool => $wait->matches($event, $values));
+        if ($seq <= $run->cursor || $run->resumeAt <= $now || $run->tooOld($now)) {
+            return false;
+        }
+        $matched = array_filter($run->waitingFor, static fn (WaitFor $wait): bool => $wait->matches($event));
         $record = $run->steps === [] ? null : $run->steps[array_key_last($run->steps)];
         if ($matched === [] || $record === null) {
             return false;
         }
+        $run->cursor = $seq;
         $run->keep(self::with($record, StepStatus::Done, $event, null, $now));
         $run->moveOn();
         $this->runs->save($run);
@@ -155,9 +219,26 @@ final readonly class RunSteps
             $step instanceof NotifyStep => $this->notify($run, $rule, $step, $now),
             $step instanceof DelayStep => $this->delay($run, $step, $now),
             $step instanceof WaitStep => $this->wait($run, $step, $now),
-            $step instanceof CallStep => $this->call($run, $rule, $step, $now),
+            $step instanceof ActionStep => $this->local($run, $rule, $step, $now),
             default => throw new RuntimeException("A step of an unknown kind: $kind"),
         };
+    }
+
+    private function local(Run $run, Rule $rule, ActionStep $step, DateTimeImmutable $now): void
+    {
+        if ($step->reminder === null) {
+            $run->keep(new StepRecord($step->id, 'stop', StepStatus::Stopped, null, null, null, 1, $now, $now));
+            $this->end($run, $rule, RunStatus::Stopped, $now, null);
+            return;
+        }
+        $input = self::map($run->values()->resolve($step->reminder));
+        $result = $this->reminders->fromRule($run, $step->id, $input);
+        if ($result instanceof InvalidRule) {
+            $this->end($run, $rule, RunStatus::Failed, $now, $result->problems[0]->message);
+            return;
+        }
+        $run->keep(new StepRecord($step->id, 'reminder', StepStatus::Done, $input, $result, null, 1, $now, $now));
+        $run->moveOn();
     }
 
     private function check(Run $run, Rule $rule, CheckStep $step, DateTimeImmutable $now): void
@@ -176,8 +257,8 @@ final readonly class RunSteps
         ));
         // A daily batch can contain more than twenty distinct matches. A keyed, notify-only
         // rule on incoming items cannot generate another incoming item or call a service.
-        $steps = $rule->document->steps;
-        $keyedBatch = $rule->document->trigger->event === 'sync.item.received'
+        $steps = $run->snapshot->steps ?? [];
+        $keyedBatch = $run->snapshot?->trigger->event === 'sync.item.received'
             && count($steps) === 2 && $steps[1] instanceof NotifyStep && $steps[1]->oncePer !== null;
         if ($holds && $run->countedAt === null && !$keyedBatch) {
             // past the rule's first check: the run counts toward its limit now, unless the rule
@@ -207,8 +288,10 @@ final readonly class RunSteps
             self::text($values->resolve($step->text)),
             self::text($values->resolve($step->link)),
             $step->urgency,
+            $step->channels,
+            $step->expiresIn?->after($now)->format(DATE_ATOM),
         );
-        if ($step->oncePer !== null && $run->startKey !== null) {
+        if ($step->oncePer !== null && ($run->trigger['kind'] ?? '') !== 'manual') {
             $key = $values->resolve($step->oncePer);
             if ((!is_string($key) && !is_int($key)) || trim((string) $key) === '' || strlen((string) $key) > 512) {
                 $this->end($run, $rule, RunStatus::Failed, $now, 'Missing or invalid oncePer key.');
@@ -219,11 +302,19 @@ final readonly class RunSteps
                 $run->moveOn();
                 return;
             }
-        } elseif ($step->once && $run->startKey !== null) {
-            if (!$this->announcements->notifyOnce($rule->id, $notification, $now)) {
+        } elseif ($step->once && ($run->trigger['kind'] ?? '') !== 'manual') {
+            if ($rule->revision !== $run->revision) {
+                // A previous revision may finish but must never turn off its replacement.
+                if (!$this->announcements->notifyPer($rule->id, "once:$run->revision", $notification)) {
+                    $this->end($run, $rule, RunStatus::Cancelled, $now, 'Already notified.');
+                    return;
+                }
+            } elseif (!$this->announcements->notifyOnce($rule->id, $notification, $now)) {
                 $this->end($run, $rule, RunStatus::Cancelled, $now, 'Its rule was turned off.');
 
                 return;
+            } else {
+                $this->scheduler->forget($rule->id);
             }
         } else {
             $this->announcements->notify($notification);
@@ -278,9 +369,23 @@ final readonly class RunSteps
             null,
         ));
         $run->wait($events, $step->timeout->after($now));
+        $matches = [];
+        foreach ($events as $wait) {
+            foreach ($this->scheduler->since($run->cursor, $wait->event) as $seq => $event) {
+                if ($wait->matches($event)) {
+                    $matches[$seq] = $event;
+                    break;
+                }
+            }
+        }
+        if ($matches !== []) {
+            ksort($matches);
+            $seq = array_key_first($matches);
+            $this->eventArrived($run, $matches[$seq], $now, $seq);
+        }
     }
 
-    private function call(Run $run, Rule $rule, CallStep $step, DateTimeImmutable $now): void
+    private function prepare(Run $run, Rule $rule, CallStep $step, DateTimeImmutable $now): ?Dispatch
     {
         $inputs = self::map($run->values()->resolve($step->inputs));
         $before = $run->record($step->id);
@@ -293,7 +398,7 @@ final readonly class RunSteps
         } catch (RuntimeException $exception) {
             $this->retryOrFail($run, $rule, $step, $inputs, $attempts, $started, $now, $exception->getMessage());
 
-            return;
+            return null;
         }
         if ($tool->destructive && !$step->allowDestructive) {
             $problem = "{$step->tool} is destructive and the step does not allow it.";
@@ -310,15 +415,62 @@ final readonly class RunSteps
             ));
             $this->end($run, $rule, RunStatus::Failed, $now, "Step $step->id: $problem");
 
-            return;
+            return null;
         }
-        try {
-            $answer = $this->services->call($tool, $inputs);
-        } catch (RuntimeException $exception) {
-            $this->retryOrFail($run, $rule, $step, $inputs, $attempts, $started, $now, $exception->getMessage());
+        if (!$tool->accepts($inputs) || $tool->service === 'automations') {
+            $this->end(
+                $run,
+                $rule,
+                RunStatus::Failed,
+                $now,
+                "Step $step->id: invalid inputs or unavailable permission."
+            );
+            return null;
+        }
+        if ($attempts > count(self::RETRY_PAUSES) + 1) {
+            $this->end($run, $rule, RunStatus::Failed, $now, "Step $step->id exhausted its leases.");
+            return null;
+        }
+        $run->dispatch = $this->ids->next();
+        $run->unsafe = !$tool->retrySafe();
+        $run->keep(new StepRecord(
+            $step->id,
+            'call',
+            StepStatus::Waiting,
+            $inputs,
+            null,
+            null,
+            $attempts,
+            $started,
+            null
+        ));
+        $run->wait([], Duration::seconds(60)->after($now));
+        return new Dispatch($run, $step, $tool, $inputs);
+    }
 
+    private function complete(
+        Run $run,
+        Rule $rule,
+        Dispatch $work,
+        CallAnswer|RuntimeException $answer,
+        DateTimeImmutable $now,
+    ): void {
+        $run->dispatch = null;
+        $run->resume();
+        $step = $work->step;
+        $inputs = $work->inputs;
+        $record = $run->record($step->id) ?? throw new RuntimeException('Missing attempt.');
+        $attempts = $record->attempts;
+        $started = $record->startedAt;
+        if ($answer instanceof RuntimeException) {
+            if ($run->unsafe) {
+                $run->uncertain();
+            } else {
+                $this->retryOrFail($run, $rule, $step, $inputs, $attempts, $started, $now, $answer->getMessage());
+            }
             return;
         }
+        $run->unsafe = false;
         $refused = array_values(array_filter(
             $answer->userErrors,
             static fn (array $error): bool => !in_array($error['code'], $step->acceptErrors, true),
@@ -342,7 +494,7 @@ final readonly class RunSteps
                 'call',
                 StepStatus::Failed,
                 $inputs,
-                $answer->data,
+                Privacy::clean($answer->data),
                 $error,
                 $attempts,
                 $started,
@@ -357,7 +509,7 @@ final readonly class RunSteps
             'call',
             StepStatus::Done,
             $inputs,
-            $answer->data,
+            Privacy::clean($answer->data),
             null,
             $attempts,
             $started,
@@ -405,10 +557,24 @@ final readonly class RunSteps
     /** The run ended: saved, announced, and the owner notified of a failure when the rule says so. */
     private function end(Run $run, ?Rule $rule, RunStatus $status, DateTimeImmutable $now, ?string $error): void
     {
+        $step = $run->snapshot?->steps[$run->next] ?? null;
+        if ($status === RunStatus::Failed && $step !== null && $run->record($step->id) === null) {
+            $run->keep(new StepRecord(
+                $step->id,
+                self::kind($step),
+                StepStatus::Failed,
+                null,
+                null,
+                $error,
+                1,
+                $now,
+                $now
+            ));
+        }
         $run->finish($status, $now, $error);
         $this->runs->save($run);
         $this->announcements->finished($run);
-        if (in_array($status, [RunStatus::Failed, RunStatus::TimedOut], true) && $rule?->notifyOnFailure === true) {
+        if (in_array($status, [RunStatus::Failed, RunStatus::TimedOut], true) && $run->reportFailure) {
             $this->announcements->notify(new Notification(
                 $run->id,
                 "run-failed:{$run->id}",
@@ -447,6 +613,7 @@ final readonly class RunSteps
             $step instanceof CheckStep => 'check',
             $step instanceof WaitStep => 'wait',
             $step instanceof DelayStep => 'delay',
+            $step instanceof ActionStep => $step->reminder === null ? 'stop' : 'reminder',
             default => 'notify',
         };
     }

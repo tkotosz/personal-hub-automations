@@ -14,8 +14,10 @@ final readonly class Trigger
     private function __construct(
         public TriggerKind $kind,
         public ?string $event,
-        public ?Schedule $schedule,
+        public ?Timing $schedule,
         public array $inputs,
+        /** @var array<string,string> */
+        public array $types = [],
     ) {
     }
 
@@ -24,14 +26,16 @@ final readonly class Trigger
         return new self(TriggerKind::Event, $type, null, []);
     }
 
-    public static function schedule(Schedule $schedule): self
+    public static function schedule(Timing $schedule): self
     {
         return new self(TriggerKind::Schedule, null, $schedule, []);
     }
 
-    /** @param list<string> $inputs */
-    public static function manual(array $inputs): self
+    /** @param list<string> $inputs
+     * @param array<string,string> $types
+     */
+    public static function manual(array $inputs, array $types = []): self
     {
-        return new self(TriggerKind::Manual, null, null, $inputs);
+        return new self(TriggerKind::Manual, null, null, $inputs, $types);
     }
 }

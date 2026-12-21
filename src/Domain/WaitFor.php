@@ -21,14 +21,14 @@ final readonly class WaitFor
      *
      * @param array<string, mixed> $event the event as a run keeps it (type, id, source, subject, time, data)
      */
-    public function matches(array $event, Values $values): bool
+    public function matches(array $event): bool
     {
         if (($event['type'] ?? null) !== $this->event) {
             return false;
         }
         $seen = new Values($event);
         foreach ($this->match as $path => $value) {
-            if (!Values::same($seen->at($path), $values->resolve($value))) {
+            if ($value === null || !Values::same($seen->at($path), $value)) {
                 return false;
             }
         }

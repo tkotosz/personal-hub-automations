@@ -33,7 +33,7 @@ final class StandInServices implements Services
         }
     }
 
-    public function call(Tool $tool, array $inputs): CallAnswer
+    public function call(Tool $tool, array $inputs, ?string $key = null): CallAnswer
     {
         $this->calls[] = ['tool' => $tool->name, 'inputs' => $inputs];
         $queue = $this->answers[$tool->name] ?? [];

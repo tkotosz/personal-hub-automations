@@ -1,0 +1,201 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Domain;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use RuntimeException;
+use Safe\DateTimeImmutable as SafeDate;
+
+final class Reminder
+{
+    /** @param list<string> $completed */
+    public function __construct(
+        public string $id,
+        public string $source,
+        public string $key,
+        public ReminderSpec $spec,
+        public string $day,
+        public int $revision = 1,
+        public int $sourceRevision = 0,
+        public string $status = 'OPEN',
+        public ?int $next = null,
+        public ?int $snooze = null,
+        public bool $repeat = false,
+        public array $completed = [],
+    ) {
+    }
+
+    /** @return array<array-key,mixed> */
+    public function state(): array
+    {
+        return ['spec' => $this->spec->raw + ['zone' => $this->spec->zone->getName()]] + get_object_vars($this);
+    }
+
+    public static function restore(mixed $row): self
+    {
+        if (!is_array($row) || !is_array($row['spec'] ?? null)) {
+            throw new RuntimeException('Invalid reminder.');
+        }
+        /** @var array<string,mixed> $fields */
+        $fields = $row['spec'];
+        $spec = ReminderSpec::from($fields, new DateTimeZone('UTC'));
+        if ($spec instanceof InvalidRule) {
+            throw new RuntimeException('Invalid reminder timing.');
+        }
+        $row['spec'] = $spec;
+        /**
+         * @var array{
+         *    id:string,source:string,key:string,spec:ReminderSpec,day:string,revision:int,
+         *    sourceRevision:int,status:string,next:?int,snooze:?int,repeat:bool,completed:list<string>
+         * } $row
+         */
+        return new self(...$row);
+    }
+
+    public function occurrence(): string
+    {
+        return $this->day . '@' . $this->revision;
+    }
+
+    public function done(DateTimeImmutable $now): void
+    {
+        $this->completed[] = $this->day;
+        $next = $this->spec->following($this->day);
+        $this->snooze = null;
+        $this->next = null;
+        if ($next === null) {
+            $this->status = 'DONE';
+        } else {
+            $this->day = $next;
+            $this->plan($now, false);
+        }
+    }
+
+    public function plan(DateTimeImmutable $now, bool $fired): void
+    {
+        $this->next = null;
+        $this->repeat = false;
+        if ($this->status !== 'OPEN') {
+            return;
+        }
+        if ($this->snooze !== null) {
+            $this->next = $this->snooze;
+            return;
+        }
+        $spec = $this->spec;
+        $warnings = $spec->warnings($this->day);
+        foreach ($warnings as $time) {
+            if ($time >= $now && (!$fired || $time > $now)) {
+                $this->next = $time->getTimestamp();
+                break;
+            }
+        }
+        if (!$fired && $this->next === null) {
+            $this->next = $warnings[array_key_last($warnings)]->getTimestamp();
+        }
+        if ($spec->type === 'deadline' && $this->next === null) {
+            $today = $now->setTimezone($spec->zone)->format('Y-m-d');
+            $daily = Calendar::wall($today . ' 09:00', $spec->zone);
+            if ($daily <= $now || $today <= $this->day) {
+                $tomorrow = new SafeDate(max($today, $this->day) . ' UTC');
+                $daily = Calendar::wall($tomorrow->modify('+1 day')->format('Y-m-d') . ' 09:00', $spec->zone);
+            }
+            $this->next = $daily->getTimestamp();
+        }
+        $following = $spec->following($this->day);
+        if ($following !== null) {
+            $start = $spec->warnings($following)[0]->getTimestamp();
+            $this->next = min($this->next ?? PHP_INT_MAX, $start);
+        }
+        $repeat = $now->getTimestamp() + 3600;
+        if (
+            $fired && ($spec->raw['sticky'] ?? false) === true && $repeat < ($this->next ?? PHP_INT_MAX)
+            && ($spec->type !== 'event' || $repeat < $this->eventEnd())
+        ) {
+            $this->next = $repeat;
+            $this->repeat = true;
+        }
+    }
+
+    private function eventEnd(): int
+    {
+        return ($this->spec->time === null ? Calendar::wall($this->day . ' 23:59:59', $this->spec->zone)
+            : $this->spec->due($this->day))->getTimestamp();
+    }
+
+    public function fire(DateTimeImmutable $now): ?Notification
+    {
+        $slot = $this->next;
+        if ($slot === null || $slot > $now->getTimestamp() || $this->status !== 'OPEN') {
+            return null;
+        }
+        $spec = $this->spec;
+        $repeat = $this->repeat;
+        $this->snooze = null;
+        // Jump directly over old recurrences. Only future dates with advance warnings remain.
+        $today = $now->setTimezone($spec->zone)->format('Y-m-d');
+        $bound = min($spec->until ?? $today, $today);
+        if ($spec->repeat !== null && $this->day < $bound) {
+            $last = $spec->repeat->seek(new SafeDate("$bound 12:00 UTC"), new DateTimeZone('UTC'), true);
+            $day = $last?->format('Y-m-d');
+            if ($day !== null && $day > $this->day && $spec->warnings($day)[0] <= $now) {
+                $this->day = $day;
+                $repeat = false;
+            }
+        }
+        while (($next = $spec->following($this->day)) !== null && $spec->warnings($next)[0] <= $now) {
+            $this->day = $next;
+            $repeat = false;
+        }
+        foreach ($spec->warnings($this->day) as $warning) {
+            if ($warning <= $now && $warning->getTimestamp() >= $slot) {
+                $repeat = false;
+            }
+        }
+        $this->plan($now, true);
+        ++$this->revision;
+        if ($repeat && $spec->type === 'event' && $now->getTimestamp() >= $this->eventEnd()) {
+            return null;
+        }
+        $raw = $spec->raw;
+        $age = is_int($raw['ageFrom'] ?? null) ? ' · age ' . ((int)substr($this->day, 0, 4) - $raw['ageFrom']) : '';
+        $late = $now->getTimestamp() - $slot > 120 ? ' (late)' : '';
+        $text = trim($this->day . ' ' . ($spec->time ?? '')) . $age . $late;
+        return new Notification(
+            $this->id,
+            "reminder:$this->id:$this->day:$slot:$this->revision",
+            $spec->title,
+            $text,
+            is_string($raw['link'] ?? null) ? $raw['link'] : null,
+            Urgency::from(is_string($raw['urgency'] ?? null) ? $raw['urgency'] : 'normal'),
+            $repeat ? 'push' : (is_string($raw['channels'] ?? null) ? $raw['channels'] : null),
+            Duration::from($raw['expiresIn'] ?? null)?->after($now)->format(DATE_ATOM)
+        );
+    }
+
+    /** @return array<string,mixed> */
+    public function view(?string $date = null): array
+    {
+        $day = $date ?? $this->day;
+        return [
+            'id' => $this->id,
+            'title' => $this->spec->title,
+            'source' => $this->source,
+            'key' => $this->key,
+            'revision' => $this->revision,
+            'sourceRevision' => $this->sourceRevision,
+            'date' => $day,
+            'occurrence' => $day . '@' . $this->revision,
+            'dueAt' => $this->spec->due($day)->format('Y-m-d\TH:i:s.v\Z'),
+            'status' => in_array($day, $this->completed, true) ? 'DONE' : $this->status,
+            'link' => $this->spec->raw['link'] ?? null, 'definition' => $this->spec->raw,
+            'nextAlert' => $this->next === null || $this->day !== $day
+                ? null : gmdate('Y-m-d\TH:i:s.v\Z', $this->next),
+            'snoozedUntil' => $this->snooze === null || $day !== $this->day
+                ? null : gmdate('Y-m-d\TH:i:s.v\Z', $this->snooze),
+        ];
+    }
+}

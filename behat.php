@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Tests\Application\AutomationsContext;
 use App\Tests\Application\LimitsContext;
+use App\Tests\Application\ManageReminderContext;
 use App\Tests\Application\RulesContext;
 use App\Tests\Application\RunRuleContext;
 use App\Tests\Application\SaveRuleContext;
@@ -31,6 +32,7 @@ return new Config()->withProfile(
             RunRuleContext::class,
             RulesContext::class,
             LimitsContext::class,
+            ManageReminderContext::class,
         ),
     ),
 );

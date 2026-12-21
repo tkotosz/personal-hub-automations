@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Presentation\Http\GraphQL;
 
+use App\Application\ControlRun\ControlRun;
+use App\Application\ControlRun\Data\Decision;
 use App\Application\DeleteRule\Data\RuleToDelete;
 use App\Application\DeleteRule\DeleteRule;
 use App\Application\FindRule\Data\RuleQuery;
@@ -14,6 +16,10 @@ use App\Application\ListRules\Data\RulesQuery;
 use App\Application\ListRules\ListRules;
 use App\Application\ListRuns\Data\RunsQuery;
 use App\Application\ListRuns\ListRuns;
+use App\Application\ManageReminder\Data\Request;
+use App\Application\ManageReminder\ManageReminder;
+use App\Application\Preview\Data\Sample;
+use App\Application\Preview\Preview;
 use App\Application\RunRule\Data\HandRun;
 use App\Application\RunRule\RunRule;
 use App\Application\SaveRule\Data\RuleInput;
@@ -55,6 +61,21 @@ final class AdminSubgraph
         return $this->subgraph ??= new Subgraph(
             sdl: file_get_contents(dirname(__DIR__, 4) . '/schema/admin.graphql'),
             resolvers: [
+                'Query.validateAutomationRule' => fn (mixed $r, array $a): array => $this->preview($a, false),
+                'Query.dryRunAutomationRule' => fn (mixed $r, array $a): array => $this->preview($a, true),
+                'Query.automationReminder' => fn (mixed $r, array $a): mixed => $this->reminder($a, 'get')['reminder'],
+                'Query.automationAgenda' => fn (mixed $r, array $a): array => $this->reminder($a, 'agenda'),
+                'Mutation.cancelAutomationRun' => fn (mixed $r, array $a): array => $this->control($a, 'CANCEL'),
+                'Mutation.resolveAutomationRun' => fn (mixed $r, array $a): array =>
+                    $this->control($a, Arguments::string($a, 'decision') ?? ''),
+                'Mutation.createAutomationReminder' => fn (mixed $r, array $a): array => $this->reminder($a, 'save'),
+                'Mutation.updateAutomationReminder' => fn (mixed $r, array $a): array => $this->reminder($a, 'save'),
+                'Mutation.doneAutomationReminder' => fn (mixed $r, array $a): array => $this->reminder($a, 'done'),
+                'Mutation.snoozeAutomationReminder' => fn (mixed $r, array $a): array => $this->reminder($a, 'snooze'),
+                'Mutation.cancelAutomationReminder' => fn (mixed $r, array $a): array => $this->reminder($a, 'cancel'),
+                'Mutation.upsertAutomationReminder' => fn (mixed $r, array $a): array => $this->reminder($a, 'save'),
+                'Mutation.withdrawAutomationReminder' => fn (mixed $r, array $a): array =>
+                    $this->reminder($a, 'withdraw'),
                 'Query.automationRules' => fn (mixed $r, array $a): array => $this->rules($a),
                 'Query.automationRule' => fn (mixed $r, array $a): ?array => $this->rule(Arguments::id($a)),
                 'Query.automationRuns' => fn (mixed $r, array $a): array => $this->runs(
@@ -197,7 +218,10 @@ final class AdminSubgraph
         foreach ($inputs as $key => $value) {
             $named[(string) $key] = $value;
         }
-        $run = $this->pipelines->run(RunRule::class, new HandRun(Arguments::string($input, 'id') ?? '', $named));
+        $run = $this->pipelines->run(
+            RunRule::class,
+            new HandRun(Arguments::string($input, 'id') ?? '', $named, Arguments::string($input, 'requestId'))
+        );
 
         return match (true) {
             $run instanceof Run => ['run' => Shapes::run($run), 'userErrors' => []],
@@ -221,5 +245,61 @@ final class AdminSubgraph
             $rule instanceof BrokenPipe
                 => throw new RuntimeException('The rule could not be saved', 0, $rule->exception),
         };
+    }
+    /** @param array<string,mixed> $args
+     * @return array<string,mixed>
+     */
+    private function preview(array $args, bool $dry): array
+    {
+        $result = $this->pipelines->run(Preview::class, new Sample($args['document'], $args, $dry));
+        if ($result instanceof BrokenPipe) {
+            throw new RuntimeException('Preview failed', 0, $result->exception);
+        }
+        if ($result instanceof InvalidRule) {
+            return ['times' => [], 'decisions' => [],
+                'userErrors' => Shapes::problems($result, ['document'], 'INVALID_RULE')];
+        }
+        return ['times' => $result->times, 'decisions' => $result->decisions, 'userErrors' => []];
+    }
+
+    /** @param array<string,mixed> $args
+     * @return array<string,mixed>
+     */
+    private function control(array $args, string $action): array
+    {
+        $result = $this->pipelines->run(
+            ControlRun::class,
+            new Decision(Arguments::id($args), $action, $args['result'] ?? null)
+        );
+        if ($result instanceof BrokenPipe) {
+            throw new RuntimeException('Run decision failed', 0, $result->exception);
+        }
+        return $result instanceof InvalidRule
+            ? ['run' => null, 'userErrors' => Shapes::problems($result, [], 'INVALID_RUN_STATE')]
+            : ['run' => Shapes::run($result), 'userErrors' => []];
+    }
+
+    /** @param array<string,mixed> $args
+     * @return array<string,mixed>
+     */
+    private function reminder(array $args, string $action): array
+    {
+        $result = $this->pipelines->run(ManageReminder::class, new Request($action, $args));
+        if ($result instanceof BrokenPipe) {
+            throw new RuntimeException('Reminder operation failed', 0, $result->exception);
+        }
+        $items = $result instanceof InvalidRule ? [] : $result->items;
+        $errors = $result instanceof InvalidRule ? Shapes::problems($result, [], 'INVALID_REMINDER') : [];
+        if ($action === 'agenda') {
+            [$first, $offset] = Arguments::paging($args);
+            return Shapes::page(
+                array_slice($items, $offset, $first),
+                count($items) > $offset + $first,
+                count($items),
+                $offset
+            )
+                + ['userErrors' => $errors];
+        }
+        return ['reminder' => $items[0] ?? null, 'userErrors' => $errors];
     }
 }

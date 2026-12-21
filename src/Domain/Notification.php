@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain;
 
+use DateTimeZone;
+
 /**
  * A notification for the owner, as personal-hub's notifier takes it
  * (`automations.notification.requested`, contract/notifications.md): delivered once per
@@ -18,6 +20,8 @@ final readonly class Notification
         public ?string $text,
         public ?string $link,
         public Urgency $urgency,
+        public ?string $channels = null,
+        public ?string $expiresAt = null,
     ) {
     }
 
@@ -28,8 +32,22 @@ final readonly class Notification
             'dedupeKey' => mb_substr($this->dedupeKey, 0, 200),
             'title' => mb_substr(trim($this->title) === '' ? 'Automation' : $this->title, 0, 100),
             'text' => $this->text === null || $this->text === '' ? null : mb_substr($this->text, 0, 300),
-            'link' => $this->link !== null && str_starts_with($this->link, '/') ? mb_substr($this->link, 0, 500) : null,
+            'link' => $this->link !== null && self::link($this->link) ? mb_substr($this->link, 0, 500) : null,
+            'channels' => $this->channels,
+            'expiresAt' => Calendar::instant($this->expiresAt)?->setTimezone(new DateTimeZone('UTC'))
+                ->format('Y-m-d\TH:i:s.v\Z'),
             'urgency' => $this->urgency->value,
         ], static fn (?string $value): bool => $value !== null);
+    }
+
+    public static function link(mixed $link): bool
+    {
+        return is_string($link) && str_starts_with($link, '/') && !str_starts_with($link, '//')
+            && !str_contains($link, '\\') && strpbrk($link, "\r\n\t") === false && mb_strlen($link) <= 500;
+    }
+
+    public static function channel(mixed $value): bool
+    {
+        return in_array($value, ['push', 'email', 'both', 'push-then-email'], true);
     }
 }

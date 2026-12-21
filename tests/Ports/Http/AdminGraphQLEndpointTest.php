@@ -61,7 +61,7 @@ final class AdminGraphQLEndpointTest extends TestCase
                 'enabled' => true,
                 'triggerKind' => 'EVENT',
                 'triggerEvent' => 'activities.activity.imported',
-                'document' => $document,
+                'document' => $document + ['version' => 2],
                 'notifyOnFailure' => true,
             ],
             'userErrors' => [],

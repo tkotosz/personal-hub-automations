@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "trigger": {"event": "invoice.bill.received"},
+  "steps": [
+    {"check": {"value": "{{ trigger.data.id }}", "exists": true}},
+    {"reminder": {
+      "key": "{{ trigger.data.id }}",
+      "title": "Review invoice",
+      "date": "{{ trigger.data.date }}",
+      "type": "deadline",
+      "context": "invoice:{{ trigger.data.id }}"
+    }}
+  ]
+}

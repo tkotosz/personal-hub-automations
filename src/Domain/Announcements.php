@@ -28,4 +28,5 @@ interface Announcements
 
     /** @throws RuntimeException it could not be recorded */
     public function finished(Run $run): void;
+    public function changed(string $id, int $revision, ?string $ruleId): void;
 }

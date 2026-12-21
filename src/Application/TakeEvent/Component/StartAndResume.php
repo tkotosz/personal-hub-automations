@@ -8,8 +8,10 @@ use App\Application\Shared\RunSteps;
 use App\Application\Shared\StartRun;
 use App\Application\TakeEvent\Data\EventArrived;
 use App\Application\TakeEvent\Data\Taken;
+use App\Domain\Privacy;
 use App\Domain\Rules;
 use App\Domain\Runs;
+use App\Domain\Scheduler;
 use App\Domain\TriggerKind;
 use Psr\Clock\ClockInterface;
 
@@ -23,6 +25,7 @@ use Psr\Clock\ClockInterface;
 final readonly class StartAndResume
 {
     public function __construct(
+        private Scheduler $scheduler,
         private Rules $rules,
         private Runs $runs,
         private StartRun $start,
@@ -33,22 +36,38 @@ final readonly class StartAndResume
 
     public function __invoke(EventArrived $event): Taken
     {
+        return $this->scheduler->atomic(fn () => $this->apply($event));
+    }
+
+    private function apply(EventArrived $event): Taken
+    {
         $now = $this->clock->now();
+        /** @var array<string,mixed> $values */
+        $values = Privacy::clean($event->values());
+        $seq = $this->scheduler->receive($values, $now);
+        if ($seq === null) {
+            return new Taken(0, 0);
+        }
         $started = 0;
         foreach ($this->rules->enabled(TriggerKind::Event) as $rule) {
-            if (self::itsOwnEnd($rule->id, $event)) {
+            if ($this->itsOwnEnd($rule->id, $event)) {
                 continue;
             }
             if (
                 $rule->document->trigger->event === $event->type
-                && $this->start->start($rule, "event:{$event->id}", $event->values(), $now) !== null
+                && $this->start->start(
+                    $rule,
+                    'event:' . hash('sha256', $event->source . "\0" . $event->id),
+                    $values,
+                    $now
+                ) !== null
             ) {
                 ++$started;
             }
         }
         $resumed = 0;
         foreach ($this->runs->waitingFor($event->type) as $run) {
-            if ($this->steps->eventArrived($run, $event->values(), $now)) {
+            if ($this->steps->eventArrived($run, $values, $now, $seq)) {
                 ++$resumed;
             }
         }
@@ -57,10 +76,12 @@ final readonly class StartAndResume
     }
 
     /** Whether the event is the end of one of the rule's own runs: a rule never starts on those. */
-    private static function itsOwnEnd(string $ruleId, EventArrived $event): bool
+    private function itsOwnEnd(string $ruleId, EventArrived $event): bool
     {
-        return $event->type === 'automations.run.finished'
+        return ($event->type === 'automations.notification.requested'
+            && ($event->subject === $ruleId || $this->runs->get($event->subject ?? '')?->ruleId === $ruleId))
+            || (in_array($event->type, ['automations.run.finished', 'automations.reminder.changed'], true)
             && is_array($event->data)
-            && ($event->data['ruleId'] ?? null) === $ruleId;
+            && ($event->data['ruleId'] ?? null) === $ruleId);
     }
 }

@@ -14,6 +14,7 @@ x-environment: &environment
   APP_ENV: prod
   SERVICE_NAME: automations
   # Schedules are in the owner's time zone.
+  AUTOMATIONS_RUN_DAYS: ${AUTOMATIONS_RUN_DAYS:-7}
   AUTOMATIONS_TIME_ZONE: ${AUTOMATIONS_TIME_ZONE:-Europe/Budapest}
   # The platform's catalog of the services' tool files and labels (mounted below).
   AUTOMATIONS_CATALOG: /catalog
@@ -64,7 +65,7 @@ services:
       # contract/labels.md; contract-verify compares the second with the broker's bindings,
       # src/Presentation/Events/Subscriptions.php): every event type, since any can start a rule
       # or end a wait. It talks to no outside service (its calls go to the hub's own services).
-      personal-hub.events.publishes: automations.notification.requested, automations.run.finished
+      personal-hub.events.publishes: automations.notification.requested, automations.run.finished, automations.reminder.changed
       personal-hub.events.consumes: "*.*.*"
       personal-hub.description: "Rules that react to the hub's events and call the services' tools"
       # Its volumes besides automations-cache (personal-hub contract: temporary files).

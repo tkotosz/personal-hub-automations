@@ -11,6 +11,7 @@ namespace App\Domain;
  */
 enum RunStatus: string
 {
+    case Uncertain = 'UNCERTAIN';
     case Running = 'RUNNING';
     case Waiting = 'WAITING';
     case Succeeded = 'SUCCEEDED';
@@ -21,6 +22,6 @@ enum RunStatus: string
 
     public function finished(): bool
     {
-        return !in_array($this, [self::Running, self::Waiting], true);
+        return !in_array($this, [self::Running, self::Waiting, self::Uncertain], true);
     }
 }

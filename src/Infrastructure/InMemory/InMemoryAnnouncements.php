@@ -62,4 +62,7 @@ final class InMemoryAnnouncements implements Announcements
     {
         $this->finished[] = "$run->id {$run->status->value}";
     }
+    public function changed(string $id, int $revision, ?string $ruleId): void
+    {
+    }
 }

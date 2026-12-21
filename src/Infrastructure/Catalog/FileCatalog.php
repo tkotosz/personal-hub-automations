@@ -92,7 +92,7 @@ final class FileCatalog implements Catalog
         $tools = [];
         foreach ($files as $file) {
             $service = basename($file, '.graphql');
-            if (isset($list[$service])) {
+            if ($service !== 'automations' && isset($list[$service])) {
                 foreach ($this->toolsOf($service, $file) as $tool) {
                     $tools[$tool->name] = $tool;
                 }

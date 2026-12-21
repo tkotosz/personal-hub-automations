@@ -126,7 +126,7 @@ Feature: Write a rule
       """
     Then the rule is refused:
       | path                         | message                                                                                                                       |
-      | document.trigger.schedule    | A schedule is { every: day, at: "06:30" } or { every: hour, at: ":15" }.                                                      |
+      | document.trigger.schedule    | Choose an absolute at, a five-field cron or an interval every (1m to 366d).                                                      |
       | document.steps.0.check.0     | A condition is { value: <value>, <operator>: <operand> } with one operator of: equals, notEquals, in, notIn, exists, hasAny, hasPhrase, lacksPhrase, contains, matches, greaterThan, lessThan, within, olderThan. |
       | document.steps.0.check.1.within | within takes a duration (48h, 2d).                                                                                         |
 
@@ -174,3 +174,22 @@ Feature: Write a rule
       | path                            | message                                           |
       | document.steps.0.notify.oncePer | Use one reference for oncePer and omit once.      |
       | document.steps.1.notify.oncePer | Use one reference for oncePer and omit once.      |
+
+  Scenario: Invalid literals and incompatible typed references are reported together
+    When the owner writes the rule "Invalid arguments":
+      """
+      version: 3
+      trigger: { manual: { inputs: { ready: Boolean } } }
+      steps:
+        - call: activities_get
+          inputs: { id: "{{ trigger.inputs.ready }}" }
+        - call: wornways_render
+          inputs: { activityIds: [null] }
+        - notify: { title: Done, link: "//example.com" }
+      """
+    Then the rule is refused:
+      | path                                 | message                                             |
+      | document.version                     | Use version 2.                                      |
+      | document.steps.0.inputs.id           | Expected ID!.                                       |
+      | document.steps.1.inputs.activityIds  | Expected [ID!].                                     |
+      | document.steps.2.notify.link         | link is a path in the admin app, starting with /.   |

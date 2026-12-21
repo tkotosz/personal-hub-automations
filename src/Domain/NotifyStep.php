@@ -21,6 +21,8 @@ final readonly class NotifyStep implements Step
         public Urgency $urgency,
         public bool $once,
         public ?string $oncePer,
+        public ?string $channels = null,
+        public ?Duration $expiresIn = null,
     ) {
     }
 }

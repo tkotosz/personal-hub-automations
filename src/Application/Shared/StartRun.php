@@ -8,6 +8,7 @@ use App\Domain\Ids;
 use App\Domain\Rule;
 use App\Domain\Run;
 use App\Domain\Runs;
+use App\Domain\Scheduler;
 use DateTimeImmutable;
 use RuntimeException;
 
@@ -19,8 +20,13 @@ use RuntimeException;
  */
 final readonly class StartRun
 {
-    public function __construct(private Runs $runs, private Ids $ids, private RuleLimit $limit)
-    {
+    public function __construct(
+        private Scheduler $scheduler,
+        private Lifetime $lifetime,
+        private Runs $runs,
+        private Ids $ids,
+        private RuleLimit $limit,
+    ) {
     }
 
     /**
@@ -30,11 +36,20 @@ final readonly class StartRun
      */
     public function start(Rule $rule, ?string $startKey, array $trigger, DateTimeImmutable $now): ?Run
     {
+        if ($startKey !== null && $this->scheduler->started($rule->id, $startKey) !== null) {
+            return null;
+        }
         if (Run::countsAtStart($rule) && $this->limit->reached($rule, $now)) {
             return null;
         }
         $run = Run::start($this->ids->next(), $rule, $startKey, $trigger, $now);
 
-        return $this->runs->start($run) ? $run : null;
+        $run->cursor = $this->scheduler->cursor();
+        $run->lifetime = $this->lifetime->days;
+        if (!$this->runs->start($run)) {
+            return null;
+        }
+        $this->scheduler->remember($run);
+        return $run;
     }
 }

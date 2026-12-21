@@ -50,6 +50,7 @@ final class Layers
                 Selector::classname(RuntimeException::class),
                 Selector::classname(DateTimeImmutable::class),
                 Selector::classname(DateInterval::class),
+                Selector::classname(DateTimeZone::class),
                 Selector::classname(DateMalformedStringException::class),
                 // a value that can't be made (InvalidRule) is a domain error, as the pipeline knows them
                 Selector::classname(DomainError::class),

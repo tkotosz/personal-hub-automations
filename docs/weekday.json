@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "trigger": {"schedule": {"cron": "0 8 * * 1-5", "zone": "Europe/Budapest"}},
+  "steps": [
+    {"notify": {"title": "Good morning", "channels": "push", "expiresIn": "2h"}}
+  ]
+}

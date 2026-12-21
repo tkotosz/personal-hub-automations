@@ -5,11 +5,12 @@ Feature: Run a rule's steps
 
   Rules:
     - Steps run in order. A step's inputs may refer to the trigger and to earlier steps' results.
-    - call runs a tool operation; its result is the operation's data. A call that cannot be run is
+    - call runs a tool operation. Its result is the operation's data. A failed read is
       tried again after 1, 5 and 25 minutes, then the run fails; so is a tool the catalog does not
       offer at the moment (its service restarting), and so is a call refused only with userErrors
       the step retries (retryErrors). Any other userError fails the run at once, unless the step
       accepts its code (acceptErrors).
+    - A write with an unknown outcome waits for review. Only an explicit retry can repeat it.
     - check stops the run quietly when a condition does not hold.
     - A step with if is skipped when its conditions do not all hold; the run goes on.
     - wait waits for the first matching event of the ones listed (its result), at most its timeout:
@@ -195,39 +196,39 @@ Feature: Run a rule's steps
     And the owner is notified "Two days later"
 
   Scenario: A call that cannot be run is tried again, then the run fails
-    Given the tool "wornways_render" cannot be run
+    Given the tool "activities_get" cannot be run
     And the owner has the rule "Render":
       """
       trigger: { event: activities.activity.imported }
       steps:
         - id: render
-          call: wornways_render
-          inputs: { preset: highlight }
+          call: activities_get
+          inputs: { id: a1 }
       """
     And the event "activities.activity.imported" arrived with:
       """
       id: a1
       """
     When 1 minutes pass
-    Then "wornways_render" was called 2 times
+    Then "activities_get" was called 2 times
     When 5 minutes pass
-    Then "wornways_render" was called 3 times
+    Then "activities_get" was called 3 times
     And the run is waiting
     When 25 minutes pass
-    Then "wornways_render" was called 4 times
-    And the run failed: "Step render failed 4 times: wornways could not be reached"
+    Then "activities_get" was called 4 times
+    And the run failed: "Step render failed 4 times: activities could not be reached"
     And the owner is notified "Automation failed"
     And the notification "Automation failed" links to its run
 
   Scenario: A call that works on its second try goes on
-    Given the tool "wornways_render" cannot be run once
+    Given the tool "activities_get" cannot be run once
     And the owner has the rule "Render":
       """
       trigger: { event: activities.activity.imported }
       steps:
         - id: render
-          call: wornways_render
-          inputs: { preset: highlight }
+          call: activities_get
+          inputs: { id: a1 }
       """
     And the event "activities.activity.imported" arrived with:
       """
@@ -529,3 +530,19 @@ Feature: Run a rule's steps
       {"source":"ncore","id":"again","title":"Paper.Kites-2026.4K","fields":{"category":["Film (HUN HD)"]}}
       """
     Then the owner is notified only once
+
+  Scenario: An interrupted write needs review
+    Given the tool "wornways_render" cannot be run
+    And the owner has the rule "Render":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - call: wornways_render
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      id: a1
+      """
+    And 5 minutes pass
+    Then "wornways_render" was called 1 times
+    And the run is uncertain

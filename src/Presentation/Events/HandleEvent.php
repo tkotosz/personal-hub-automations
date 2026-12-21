@@ -47,7 +47,11 @@ final readonly class HandleEvent
             ->startSpan();
         $scope = $span->activate();
         try {
-            $ran = $this->once->once(Subscriptions::QUEUE, $event, $this->work(...));
+            $ran = $this->once->once(
+                Subscriptions::QUEUE . ':' . hash('sha256', $event->getSource()),
+                $event,
+                $this->work(...)
+            );
             $this->logger->info($ran ? 'Event handled' : 'Event seen before: skipped', [
                 'eventType' => $event->getType(),
                 'eventId' => $event->getId(),

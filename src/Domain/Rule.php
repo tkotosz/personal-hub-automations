@@ -23,6 +23,9 @@ final class Rule
         public private(set) bool $notifyOnFailure,
         public readonly DateTimeImmutable $createdAt,
         public private(set) DateTimeImmutable $updatedAt,
+        public int $revision = 1,
+        public ?string $nextStart = null,
+        public ?string $scheduleWarning = null,
     ) {
     }
 
@@ -31,6 +34,7 @@ final class Rule
         $this->name = $name;
         $this->document = $document;
         $this->notifyOnFailure = $notifyOnFailure;
+        ++$this->revision;
         $this->updatedAt = $at;
     }
 
@@ -39,6 +43,7 @@ final class Rule
     {
         $this->enabled = $on;
         $this->pausedReason = null;
+        ++$this->revision;
         $this->updatedAt = $at;
     }
 
@@ -47,6 +52,7 @@ final class Rule
     {
         $this->enabled = false;
         $this->pausedReason = $reason;
+        ++$this->revision;
         $this->updatedAt = $at;
     }
 }
