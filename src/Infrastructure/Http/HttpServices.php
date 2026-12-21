@@ -16,7 +16,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 /**
  * The services called on the platform's network: the tool's operation POSTed to its service's
  * admin subgraph (the address from the catalog) as the owner (`Authorization: Bearer
- * <OWNER_TOKEN>`, as gateway-admin sends it). An answer that is not 200 JSON with `data`, or that
+ * <OWNER_TOKEN>`, as gateway-admin sends it, and `x-hub-client: automations`, which tells the
+ * service which client acted for the owner). An answer that is not 200 JSON with `data`, or that
  * has GraphQL errors, throws (worth another try); userErrors in the payloads are answered.
  */
 final readonly class HttpServices implements Services
@@ -36,7 +37,8 @@ final readonly class HttpServices implements Services
             $response = $this->http->request('POST', $address, [
                 'max_redirects' => 0, 'max_duration' => 40,
                 'headers' => [...($key === null ? [] : ['Idempotency-Key' => $key]),
-                    'authorization' => "Bearer $this->ownerToken", 'accept' => 'application/json'],
+                    'authorization' => "Bearer $this->ownerToken", 'x-hub-client' => 'automations',
+                    'accept' => 'application/json'],
                 'json' => [
                     'query' => $tool->operation,
                     'operationName' => $tool->operationName,

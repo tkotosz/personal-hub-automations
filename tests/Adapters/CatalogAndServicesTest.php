@@ -72,6 +72,7 @@ final class CatalogAndServicesTest extends TestCase
                 $url,
                 self::at($options, 'normalized_headers', 'authorization', '0') ?? '',
                 json_decode(is_string($options['body'] ?? null) ? $options['body'] : '', true),
+                self::at($options, 'normalized_headers', 'x-hub-client', '0') ?? '',
             ];
 
             return new JsonMockResponse(['data' => ['deleteVideo' => [
@@ -87,6 +88,7 @@ final class CatalogAndServicesTest extends TestCase
         self::assertSame('POST', $sent[0][0]);
         self::assertSame('http://wornways:8080/graphql/admin', $sent[0][1]);
         self::assertSame('authorization: Bearer owner.secret', $sent[0][2]);
+        self::assertSame('x-hub-client: automations', $sent[0][4]);
         self::assertSame(['id' => 'v1'], self::at($sent[0][3], 'variables'));
         self::assertSame('WornwaysDeleteVideo', self::at($sent[0][3], 'operationName'));
         self::assertSame([['code' => 'NOT_FOUND', 'message' => 'no such video']], $answer->userErrors);
