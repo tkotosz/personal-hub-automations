@@ -164,15 +164,29 @@ final class Reminder
         $age = is_int($raw['ageFrom'] ?? null) ? ' · age ' . ((int)substr($this->day, 0, 4) - $raw['ageFrom']) : '';
         $late = $now->getTimestamp() - $slot > 120 ? ' (late)' : '';
         $text = trim($this->day . ' ' . ($spec->time ?? '')) . $age . $late;
+        $occurrence = rawurlencode($this->occurrence());
+        $snooze = Duration::from($raw['snooze'] ?? null) ?? Duration::days(1);
+        $expiresIn = Duration::from($raw['expiresIn'] ?? null);
+        $base = "/automations/reminders/$this->id";
         return new Notification(
             $this->id,
             "reminder:$this->id:$this->day:$slot:$this->revision",
             $spec->title,
             $text,
-            is_string($raw['link'] ?? null) ? $raw['link'] : null,
+            is_string($raw['link'] ?? null) ? $raw['link'] : $base,
             Urgency::from(is_string($raw['urgency'] ?? null) ? $raw['urgency'] : 'normal'),
             $repeat ? 'push' : (is_string($raw['channels'] ?? null) ? $raw['channels'] : null),
-            Duration::from($raw['expiresIn'] ?? null)?->after($now)->format(DATE_ATOM)
+            ($repeat ? Duration::seconds(3600) : $expiresIn)?->after($now)->format(DATE_ATOM),
+            "reminder:$this->id",
+            ($raw['sticky'] ?? false) === true,
+            $repeat,
+            [
+                ['title' => 'Done', 'link' => "$base/done?occurrence=$occurrence"],
+                [
+                    'title' => 'Snooze ' . $snooze->asString(),
+                    'link' => "$base/snooze?occurrence=$occurrence&for=" . rawurlencode($snooze->asString()),
+                ],
+            ]
         );
     }
 

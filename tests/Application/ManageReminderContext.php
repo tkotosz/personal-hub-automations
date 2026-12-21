@@ -8,6 +8,7 @@ use App\Application\ManageReminder\Data\Request;
 use App\Application\ManageReminder\Data\Result;
 use App\Application\ManageReminder\ManageReminder;
 use App\Domain\InvalidRule;
+use App\Domain\Notification;
 use App\Domain\Reminder;
 use App\Domain\Reminders;
 use App\Infrastructure\InMemory\InMemoryAnnouncements;
@@ -16,9 +17,13 @@ use Behat\Gherkin\Node\PyStringNode;
 use Behat\Step\Given;
 use Behat\Step\Then;
 use Behat\Step\When;
+use InvalidArgumentException;
 use Symfony\Component\Yaml\Yaml;
 use Turnout\Pipelines;
 use Webmozart\Assert\Assert;
+
+use function Safe\parse_url;
+use function Safe\strtotime;
 
 final class ManageReminderContext implements Context
 {
@@ -91,6 +96,112 @@ final class ManageReminderContext implements Context
         $events = $this->events->notifications;
         Assert::notEmpty($events);
         Assert::same($events[array_key_last($events)]->channels, $channel);
+    }
+
+    private function last(): Notification
+    {
+        $events = $this->events->notifications;
+        Assert::notEmpty($events);
+        return $events[array_key_last($events)];
+    }
+
+    /** @return array{title:string,link:string} */
+    private function button(string $title): array
+    {
+        foreach ($this->last()->actions as $action) {
+            if ($action['title'] === $title) {
+                return $action;
+            }
+        }
+        throw new InvalidArgumentException("The last reminder has no $title button.");
+    }
+
+    #[Then('the last reminder replaces the earlier alerts of the same reminder')]
+    public function grouped(): void
+    {
+        Assert::same($this->last()->group, 'reminder:' . $this->current()->id);
+    }
+
+    #[Then('the last reminder is sticky')]
+    public function sticky(): void
+    {
+        Assert::true($this->last()->sticky);
+    }
+
+    #[Then('the last reminder is not sticky')]
+    public function notSticky(): void
+    {
+        Assert::false($this->last()->sticky);
+    }
+
+    #[Then('the last reminder is silent')]
+    public function silent(): void
+    {
+        Assert::true($this->last()->silent);
+    }
+
+    #[Then('the last reminder is not silent')]
+    public function notSilent(): void
+    {
+        Assert::false($this->last()->silent);
+    }
+
+    #[Then('the last reminder expires at :time')]
+    public function expires(string $time): void
+    {
+        Assert::same(gmdate('Y-m-d\TH:i:s\Z', strtotime((string) $this->last()->expiresAt)), $time);
+    }
+
+    #[Then('the last reminder opens the reminder\'s own page')]
+    public function opensOwnPage(): void
+    {
+        Assert::same($this->last()->link, '/automations/reminders/' . $this->current()->id);
+    }
+
+    #[Then('the last reminder opens :link')]
+    public function opens(string $link): void
+    {
+        Assert::same($this->last()->link, $link);
+    }
+
+    #[Then('the last reminder has the buttons :first and :second')]
+    public function buttons(string $first, string $second): void
+    {
+        Assert::same(array_column($this->last()->actions, 'title'), [$first, $second]);
+    }
+
+    #[Then('the :title button snoozes for :duration')]
+    public function snoozeButton(string $title, string $duration): void
+    {
+        Assert::endsWith($this->button($title)['link'], '&for=' . $duration);
+    }
+
+    #[When('I press Done on the last reminder')]
+    public function pressDone(): void
+    {
+        $query = [];
+        parse_str((string) parse_url($this->button('Done')['link'], PHP_URL_QUERY), $query);
+        $this->execute(new Request('done', [
+            'id' => $this->current()->id,
+            'occurrence' => is_string($query['occurrence'] ?? null) ? $query['occurrence'] : '',
+        ]));
+    }
+
+    #[Then('the reminder is finished')]
+    public function finished(): void
+    {
+        Assert::same($this->current()->status, 'DONE');
+    }
+
+    #[When('I change only its snooze to :duration')]
+    public function changeSnooze(string $duration): void
+    {
+        $r = $this->current();
+        $this->execute(new Request('save', [
+            'id' => $r->id,
+            'occurrence' => $r->occurrence(),
+            'definition' => ['snooze' => $duration] + $r->spec->raw,
+        ]));
     }
 
     #[Then('the agenda for March has :count entries')]

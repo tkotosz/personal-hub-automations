@@ -88,3 +88,80 @@ Feature: One reminder per obligation
     Then its next alert is "2027-03-20T08:00:00.000Z"
     When inventory withdraws the warranty
     Then it has no next alert
+
+  Scenario: A sticky reminder's first alert replaces the earlier ones and can be finished from its Done button
+    Given it is "2027-03-15T08:00:00Z"
+    And the reminder is:
+      """
+      title: Call dentist
+      date: "2027-03-15"
+      time: "09:00"
+      sticky: true
+      """
+    When 1 hours pass
+    Then the last reminder replaces the earlier alerts of the same reminder
+    And the last reminder is sticky
+    And the last reminder is not silent
+    And the last reminder opens the reminder's own page
+    And the last reminder has the buttons "Done" and "Snooze 1d"
+    And the "Snooze 1d" button snoozes for "1d"
+    When I press Done on the last reminder
+    Then the reminder is finished
+
+  Scenario: The hourly repeat of a sticky reminder is silent and expires within the hour
+    Given it is "2027-03-15T08:00:00Z"
+    And the reminder is:
+      """
+      title: Call dentist
+      date: "2027-03-15"
+      time: "09:00"
+      sticky: true
+      """
+    When 1 hours pass
+    And 1 hours pass
+    Then the last reminder is sticky
+    And the last reminder is silent
+    And the last reminder expires at "2027-03-15T11:00:00Z"
+    When I press Done on the last reminder
+    Then the reminder is finished
+
+  Scenario: A reminder that is not sticky asks for nothing sticky
+    Given it is "2027-03-15T08:00:00Z"
+    And the reminder is:
+      """
+      title: Water the plants
+      date: "2027-03-15"
+      time: "09:00"
+      """
+    When 1 hours pass
+    Then the last reminder is not sticky
+    And the last reminder is not silent
+
+  Scenario: A reminder with its own link opens it, and its Snooze button names its own length
+    Given it is "2027-03-15T08:00:00Z"
+    And the reminder is:
+      """
+      title: Lunch
+      date: "2027-03-15"
+      time: "09:00"
+      link: "/bills?id=lunch"
+      snooze: 1h
+      """
+    When 1 hours pass
+    Then the last reminder opens "/bills?id=lunch"
+    And the last reminder has the buttons "Done" and "Snooze 1h"
+    And the "Snooze 1h" button snoozes for "1h"
+
+  Scenario: Changing only the snooze length does not plan the alerts again
+    Given it is "2027-03-15T08:00:00Z"
+    And the reminder is:
+      """
+      title: Call dentist
+      date: "2027-03-15"
+      time: "09:00"
+      sticky: true
+      """
+    When 1 hours pass
+    Then its next alert is "2027-03-15T10:00:00.000Z"
+    When I change only its snooze to "15m"
+    Then its next alert is "2027-03-15T10:00:00.000Z"

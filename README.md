@@ -143,8 +143,9 @@ mutation Dentist($d: JSON!) {
 
 `title` and local `date` (YYYY-MM-DD) are required. Optional fields include
 `time` (HH:MM), `zone`, `type`, `sticky`, a string `context` reference,
-`link`, `urgency`, `channels`, `expiresIn`, `ageFrom` (year), `steps`, `repeat`
-and an inclusive `until` date. The due date is independent of the next alert.
+`link`, `urgency`, `channels`, `expiresIn`, `snooze`, `ageFrom` (year), `steps`, `repeat`
+and an inclusive `until` date. `snooze` is how long the notification's Snooze button snoozes
+(a duration such as `15m`, `1h` or `1d`; default `1d`); changing it plans nothing again. The due date is independent of the next alert.
 The first occurrence is the supplied date. For later dates `repeat` uses the last
 three cron fields. Examples include `* * 1-5`, `15 3 *`, `29 2 *` and `L * *`.
 
@@ -160,6 +161,12 @@ Override the warning list with up to 50 steps such as
 to 365 days or 525600 minutes. Overdue deadlines continue until completion
 or the next occurrence's warnings. Missed alerts coalesce. Sticky repeats
 request push hourly until the next warning, completion or the end of an event.
+
+A reminder's notification asks the notifier for a `group` (`reminder:<id>`, so a new alert replaces
+the one shown), `sticky` as the reminder says, and two buttons: Done and Snooze (titled with the
+`snooze` duration, "Snooze 1h"), whose admin links carry the occurrence the alert leaves the
+reminder in. Its tap link is the reminder's own `link`, else `/automations/reminders/<id>`. An
+hourly repeat is also `silent` and expires one hour after it is requested.
 
 `automationAgenda(from:, to:, first:, after:)` accepts local dates up to 366
 days apart and returns one entry per occurrence, including open overdue items.
