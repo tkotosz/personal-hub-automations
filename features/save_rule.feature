@@ -11,6 +11,7 @@ Feature: Write a rule
       userError code either accepted or retried, not both; an
       event type must be one a service publishes; a reference must point to the trigger, the run
       or a step before it. Every problem is reported, each at its place, and nothing is kept.
+    - A rule may set `maxRunsPerHour`, a whole number from 1 to 1000 (default 20).
     - A changed rule keeps being on or off as it was.
 
   Background:
@@ -72,6 +73,26 @@ Feature: Write a rule
       | document.steps.0.retryErrors | A userError code is either accepted or retried, not both: NOT_IN_LIBRARY. |
       | document.steps.1.retryErrors | retryErrors is a list of userError codes (NOT_IN_LIBRARY).                |
     And no rule is kept
+
+  Scenario Outline: A rule's hourly limit is a whole number from 1 to 1000
+    When the owner writes the rule "Limited":
+      """
+      maxRunsPerHour: <value>
+      trigger: { event: activities.activity.imported }
+      steps:
+        - delay: 1m
+      """
+    Then the rule is refused:
+      | path           | message                                         |
+      | document.maxRunsPerHour | maxRunsPerHour is a whole number from 1 to 1000. |
+    And no rule is kept
+
+    Examples:
+      | value |
+      | 0     |
+      | 1001  |
+      | many  |
+      | 2.5   |
 
   Scenario: A rule needs a name, a trigger and steps
     When the owner writes the rule "  ":

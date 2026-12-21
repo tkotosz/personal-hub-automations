@@ -220,8 +220,10 @@ Runs expire after `AUTOMATIONS_RUN_DAYS` (default 7, range 1–365). Finished
 details are kept 30 days. Receipt bodies are cleared after retention when no
 active cursor needs them. Credential-like field names are redacted on intake.
 Avoid secrets in free text, inputs or tool results. The rule pauses and reports
-when another run would exceed 20 qualifying runs per hour. Counting starts at
-the first passed check, or immediately without checks. A failure or timeout
+when another run would exceed its limit of qualifying runs per hour: 20 by default,
+or the rule's own optional top-level `maxRunsPerHour` (a whole number from 1 to 1000;
+for example a rule on `mail.message.received` that must keep up with a burst of mail).
+Counting starts at the first passed check, or immediately without checks. A failure or timeout
 requests one linked notice unless `notifyOnFailure` is false.
 
 `/metrics` exposes worker heartbeat and health (three-minute threshold), oldest
@@ -311,7 +313,7 @@ Omit once. Automatic runs require a nonblank string or integer key of at most 51
 The first notification per rule and key claims the key in the outbox transaction. Manual runs
 send a real notification without claiming. Claims survive edits and run pruning until rule deletion.
 For a batch of sync.item.received events, a check followed only by a keyed notification cannot
-feed itself, so this exact shape is exempt from the 20 starts per hour loop guard.
+feed itself, so this exact shape is exempt from the starts per hour loop guard.
 
 Conditions accept hasAny (exact intersection with a list), hasPhrase (any listed phrase, whole
 words, ignoring case and punctuation) and lacksPhrase (none of them). For a minimum year of

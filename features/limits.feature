@@ -6,6 +6,7 @@ Feature: Limits that keep rules safe
   Rules:
     - A rule runs at most 20 times within an hour. Past that it turns itself off (paused, with the
       reason) and the owner is notified once; the runs it started go on.
+    - A rule may name its own limit instead (rule_limit.feature).
     - A run counts once it passes its rule's first check, or from its start when the rule has no
       check. A run a check stops at once (an event the rule is not about) never counts, so a rule
       that filters is not turned off by a burst of other events; a rule that loops still is.

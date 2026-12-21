@@ -11,7 +11,8 @@ use function Safe\preg_match;
 /**
  * A rule's document read and checked. Its shape: a `trigger` (`event: <type>`, `schedule:
  * { every, at }`, or `manual: { inputs: [...] }`) and 1 to 50 `steps`, each with an optional `id`
- * and `if`, and exactly one of `call`, `check`, `wait`, `delay`, `notify`. With the catalog, also
+ * and `if`, and exactly one of `call`, `check`, `wait`, `delay`, `notify`; an optional
+ * `maxRunsPerHour` (1 to 1000, default 20). With the catalog, also
  * what a rule must not get wrong: an event no service publishes, a tool no service offers, an
  * input the tool does not have or a required one missing, a destructive tool not allowed, a
  * reference to a step that does not come before. Every problem is reported, not only the first.
@@ -63,7 +64,7 @@ final class DocumentCheck
             return new InvalidRule([new RuleProblem([], 'A rule is a map with a trigger and steps.')]);
         }
         /** @var array<string, mixed> $raw */
-        $this->unknownKeys($raw, ['version', 'trigger', 'steps', 'ruleKey'], []);
+        $this->unknownKeys($raw, ['version', 'trigger', 'steps', 'ruleKey', 'maxRunsPerHour'], []);
         if (array_key_exists('version', $raw) && $raw['version'] !== 2) {
             $this->problem(['version'], 'Use version 2.');
         }
@@ -76,6 +77,14 @@ final class DocumentCheck
             )
         ) {
             $this->problem(['ruleKey'], 'A rule key is 1 to 100 letters, digits, dots, underscores or dashes.');
+        }
+        $limit = $raw['maxRunsPerHour'] ?? Run::MAX_STARTS_PER_HOUR;
+        if (!is_int($limit) || $limit < 1 || $limit > Document::MAX_RUNS_PER_HOUR) {
+            $this->problem(
+                ['maxRunsPerHour'],
+                'maxRunsPerHour is a whole number from 1 to ' . Document::MAX_RUNS_PER_HOUR . '.',
+            );
+            $limit = Run::MAX_STARTS_PER_HOUR;
         }
         $trigger = $this->trigger($raw['trigger'] ?? null);
         $steps = [];
@@ -100,7 +109,7 @@ final class DocumentCheck
             );
         }
 
-        return new Document($raw + ['version' => 2], $trigger, $steps);
+        return new Document($raw + ['version' => 2], $trigger, $steps, $limit);
     }
 
     /** @param list<Condition> $if
