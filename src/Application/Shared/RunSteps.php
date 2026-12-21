@@ -265,7 +265,7 @@ final readonly class RunSteps
             // reached it (then it pauses itself, and this run goes no further)
             if ($this->limit->reached($rule, $now)) {
                 $this->end($run, $rule, RunStatus::Cancelled, $now, 'Its rule paused itself: it ran '
-                    . Run::MAX_STARTS_PER_HOUR . ' times within an hour.');
+                    . $rule->document->maxRunsPerHour . ' times within an hour.');
 
                 return;
             }

@@ -85,7 +85,7 @@ final readonly class StartByHand
         $run = $this->start->start($rule, $key, $values, $now);
 
         return $run ?? new RuleNotStarted(
-            'It ran ' . Run::MAX_STARTS_PER_HOUR . ' times within the last hour, so it is paused.',
+            'It ran ' . $rule->document->maxRunsPerHour . ' times within the last hour, so it is paused.',
         );
     }
 }

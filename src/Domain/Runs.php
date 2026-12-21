@@ -43,7 +43,7 @@ interface Runs
     public function waitingFor(string $type): array;
 
     /**
-     * How many of the rule's runs counted since then (Run::MAX_STARTS_PER_HOUR: past the rule's
+     * How many of the rule's runs counted since then (the rule's `maxRunsPerHour`, 20 by default: past the rule's
      * first check, or from the start when it has none).
      *
      * @throws RuntimeException the store is down
