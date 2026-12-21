@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 use App\Application\ListRules\ReadModel\ListedRules;
 use App\Application\ListRuns\ReadModel\ListedRuns;
+use App\Application\Shared\Lifetime;
 use App\Application\Shared\OwnerTimeZone;
 use App\Domain\Announcements;
 use App\Domain\Catalog;
 use App\Domain\Ids;
+use App\Domain\Reminders;
 use App\Domain\Rules;
 use App\Domain\Runs;
+use App\Domain\Scheduler;
 use App\Domain\Services;
 use App\Infrastructure\Catalog\FileCatalog;
 use App\Infrastructure\Events\CorrelationIdExtension;
@@ -18,6 +21,8 @@ use App\Infrastructure\Http\HttpServices;
 use App\Infrastructure\Postgres\Connection;
 use App\Infrastructure\Postgres\PostgresRules;
 use App\Infrastructure\Postgres\PostgresRuns;
+use App\Infrastructure\Postgres\SqlReminders;
+use App\Infrastructure\Postgres\SqlScheduler;
 use App\Infrastructure\Uuid7Ids;
 use App\Presentation\Cli\Cli;
 use App\Presentation\Http\Api;
@@ -71,12 +76,17 @@ return [
 
     // the rules and their runs, kept and read in PostgreSQL; ids as UUIDv7; schedules in the
     // owner's time zone (AUTOMATIONS_TIME_ZONE, Europe/Budapest by default)
+    Scheduler::class => SqlScheduler::class,
+    Reminders::class => SqlReminders::class,
     Rules::class => PostgresRules::class,
     ListedRules::class => PostgresRules::class,
     Runs::class => PostgresRuns::class,
     ListedRuns::class => PostgresRuns::class,
     Ids::class => Uuid7Ids::class,
     ClockInterface::class => SystemClock::class,
+    Lifetime::class => static fn (Container $c): Lifetime => new Lifetime(
+        max(1, min(365, (int)($c->get(Environment::class)->variable('AUTOMATIONS_RUN_DAYS') ?? '7'))),
+    ),
     OwnerTimeZone::class => static fn (Container $c): OwnerTimeZone => new OwnerTimeZone(new DateTimeZone(
         $c->get(Environment::class)->variable('AUTOMATIONS_TIME_ZONE') ?? 'Europe/Budapest',
     )),

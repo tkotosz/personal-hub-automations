@@ -5,22 +5,20 @@ declare(strict_types=1);
 namespace App\Application\StartScheduled\Component;
 
 use App\Application\Shared\OwnerTimeZone;
+use App\Application\Shared\ReminderManager;
 use App\Application\Shared\StartRun;
 use App\Application\StartScheduled\Data\ScheduleRound;
 use App\Application\StartScheduled\Data\Started;
 use App\Domain\Rules;
-use App\Domain\TriggerKind;
+use App\Domain\Scheduler;
 use Psr\Clock\ClockInterface;
 
-/**
- * The scheduled rules that are on and due this minute in the owner's time zone, started once per
- * slot (`schedule:2026-12-15T06:30`). A minute the worker was down is not made up for. The store
- * can be down: that throws.
- */
 final readonly class StartDue
 {
     public function __construct(
+        private Scheduler $scheduler,
         private Rules $rules,
+        private ReminderManager $reminders,
         private StartRun $start,
         private OwnerTimeZone $zone,
         private ClockInterface $clock,
@@ -29,17 +27,34 @@ final readonly class StartDue
 
     public function __invoke(ScheduleRound $round): Started
     {
-        $now = $this->clock->now();
-        $local = $now->setTimezone($this->zone->zone);
-        $count = 0;
-        foreach ($this->rules->enabled(TriggerKind::Schedule) as $rule) {
-            $slot = $rule->document->trigger->schedule?->slot($local);
-            $values = ['kind' => 'schedule', 'time' => $now->format(DATE_ATOM), 'slot' => $slot];
-            if ($slot !== null && $this->start->start($rule, "schedule:$slot", $values, $now) !== null) {
-                ++$count;
-            }
-        }
+        return $this->scheduler->atomic(fn () => $this->apply($round));
+    }
 
+    private function apply(ScheduleRound $round): Started
+    {
+        $now = $this->clock->now();
+        $count = 0;
+        $this->reminders->due($now);
+        $this->scheduler->plan('worker', 'heartbeat', $now);
+        foreach ($this->scheduler->due('schedule', $now) as $id => $first) {
+            $rule = $this->rules->get($id);
+            $timing = $rule?->document->trigger->schedule;
+            if ($rule === null || !$rule->enabled || $timing === null) {
+                $this->scheduler->forget($id);
+                continue;
+            }
+            [$slots, $next, $warning] = $timing->due($first, $now, $this->zone->zone);
+            foreach ($slots as $slot) {
+                $values = ['kind' => 'schedule', 'time' => $now->format(DATE_ATOM), 'slot' => $slot->format(DATE_ATOM)];
+                if ($this->start->start($rule, 'schedule:' . $slot->getTimestamp(), $values, $now) !== null) {
+                    ++$count;
+                }
+                if ($this->rules->get($id)?->enabled !== true) {
+                    break;
+                }
+            }
+            $this->scheduler->plan($id, 'schedule', $this->rules->get($id)?->enabled === true ? $next : null, $warning);
+        }
         return new Started($count);
     }
 }

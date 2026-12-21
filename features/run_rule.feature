@@ -97,3 +97,27 @@ Feature: Run a rule by hand
       { id: same, title: Automatic }
       """
     Then the owner is notified "Automatic"
+
+  Scenario: Typed manual inputs are checked before a run is created
+    Given the owner has the rule "Distance":
+      """
+      version: 2
+      trigger: { manual: { inputs: { distance: Int } } }
+      steps:
+        - if: { value: "{{ trigger.inputs.distance }}", lessThan: 10 }
+          stop: true
+        - notify: { title: Long ride }
+      """
+    When the owner runs "Distance" with:
+      """
+      distance: "far"
+      """
+    Then the run is refused: "Unknown input or wrong type."
+    And the rule "Distance" ran 0 times
+    When the owner runs "Distance" with:
+      """
+      distance: 5
+      """
+    And the worker takes up the runs
+    Then the run is stopped
+    And the owner is not notified

@@ -8,15 +8,18 @@ scalar JSON
 
 """
 A rule of the owner's: "when this happens, do that". Its document has a `trigger` (an event type,
-a schedule, or by hand only) and `steps` (call, check, wait, delay, notify); see the automations
+a schedule, or by hand only) and `steps` (call, check, wait, delay, notify, reminder, stop); see the automations
 service's README for the document's shape.
 """
 type AutomationRule @key(fields: "id") {
   id: ID!
   name: String!
-  "The trigger and the steps, as written (JSON; the admin app shows and edits it as YAML)."
+  "The document with its version, trigger and steps (JSON; the admin app shows and edits it as YAML)."
   document: JSON!
   "What starts it: EVENT, SCHEDULE or MANUAL (by hand only)."
+  revision: Int!
+  nextStart: DateTime
+  scheduleWarning: String
   triggerKind: AutomationTriggerKind!
   "The event type it starts on (trigger.event), for an EVENT rule."
   triggerEvent: String
@@ -56,6 +59,8 @@ type AutomationRun @key(fields: "id") {
   "The rule, null once deleted."
   rule: AutomationRule
   "What started it: `kind` (event, schedule, manual) and its values (an event's type, id, subject, data; a run by hand's inputs)."
+  revision: Int!
+  snapshot: JSON
   trigger: JSON!
   status: AutomationRunStatus!
   "Every step started so far, in order."
@@ -71,6 +76,7 @@ type AutomationRun @key(fields: "id") {
 }
 
 enum AutomationRunStatus {
+  UNCERTAIN
   RUNNING
   WAITING
   SUCCEEDED
@@ -83,7 +89,7 @@ enum AutomationRunStatus {
 type AutomationRunStep {
   "The step's id in the rule (`steps.<id>` in references)."
   stepId: String!
-  "call, check, wait, delay or notify."
+  "call, check, wait, delay, notify, reminder or stop."
   kind: String!
   status: AutomationStepStatus!
   "What it was given, its references resolved (a call's inputs, a notification, a wait's events)."
@@ -125,6 +131,7 @@ type AutomationTool {
   description: String!
   inputs: [AutomationToolInput!]!
   "A mutation (it changes something)."
+  retrySafe: Boolean!
   writes: Boolean!
   "It deletes or cannot be taken back: a call step needs allowDestructive: true."
   destructive: Boolean!
@@ -148,7 +155,48 @@ type UserError @shareable {
   message: String!
 }
 
+type AutomationPreview {
+  times: [DateTime!]!
+  decisions: JSON!
+  userErrors: [UserError!]!
+}
+
+enum AutomationResolution { ACCEPT RETRY }
+
+type AutomationReminder {
+  id: ID!
+  title: String!
+  date: String!
+  occurrence: String!
+  dueAt: DateTime!
+  status: String!
+  link: String
+  source: String!
+  key: String!
+  revision: Int!
+  sourceRevision: Int!
+  nextAlert: DateTime
+  snoozedUntil: DateTime
+  definition: JSON!
+}
+
+type AutomationReminderPayload {
+  reminder: AutomationReminder
+  userErrors: [UserError!]!
+}
+
+type AutomationAgenda {
+  nodes: [AutomationReminder!]!
+  totalCount: Int!
+  pageInfo: PageInfo!
+  userErrors: [UserError!]!
+}
+
 type Query {
+  validateAutomationRule(document: JSON!, time: String): AutomationPreview!
+  dryRunAutomationRule(document: JSON!, event: JSON, inputs: JSON, time: String, results: JSON): AutomationPreview!
+  automationReminder(id: ID!): AutomationReminder
+  automationAgenda(from: String!, to: String!, first: Int, after: String): AutomationAgenda!
   "The rules, by name."
   automationRules(first: Int, after: String): AutomationRuleConnection!
   automationRule(id: ID!): AutomationRule
@@ -174,6 +222,7 @@ input UpdateAutomationRuleInput {
 }
 
 input RunAutomationRuleInput {
+  requestId: ID
   id: ID!
   "The run's inputs (`trigger.inputs`; for an event rule also `trigger.data`, so it can be tried with made-up data)."
   inputs: JSON
@@ -190,6 +239,15 @@ type AutomationRunPayload {
 }
 
 type Mutation {
+  cancelAutomationRun(id: ID!): AutomationRunPayload!
+  resolveAutomationRun(id: ID!, decision: AutomationResolution!, result: JSON): AutomationRunPayload!
+  createAutomationReminder(definition: JSON!, key: String): AutomationReminderPayload!
+  updateAutomationReminder(id: ID!, occurrence: String!, definition: JSON!, newOccurrence: Boolean): AutomationReminderPayload!
+  doneAutomationReminder(id: ID!, occurrence: String!): AutomationReminderPayload!
+  snoozeAutomationReminder(id: ID!, occurrence: String!, until: String!): AutomationReminderPayload!
+  cancelAutomationReminder(id: ID!, occurrence: String!): AutomationReminderPayload!
+  upsertAutomationReminder(key: String!, sourceRevision: Int!, definition: JSON!, newOccurrence: Boolean): AutomationReminderPayload!
+  withdrawAutomationReminder(key: String!, sourceRevision: Int!): AutomationReminderPayload!
   "A new rule, on. Its document is checked against the catalog: each problem is a userError at its place."
   createAutomationRule(input: CreateAutomationRuleInput!): AutomationRulePayload!
   "A rule's name and document replaced (checked as on create); on or off as it was."

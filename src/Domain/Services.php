@@ -15,5 +15,5 @@ interface Services
      * @param array<string, mixed> $inputs the operation's variables
      * @throws RuntimeException it could not be run (the service down, GraphQL errors): worth another try
      */
-    public function call(Tool $tool, array $inputs): CallAnswer;
+    public function call(Tool $tool, array $inputs, ?string $key = null): CallAnswer;
 }

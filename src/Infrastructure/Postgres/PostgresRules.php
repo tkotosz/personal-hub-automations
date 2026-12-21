@@ -23,7 +23,9 @@ use function Safe\preg_match;
 /** The rules in the service's PostgreSQL database (`migrations/001-automations.sql`). */
 final readonly class PostgresRules implements Rules, ListedRules
 {
-    private const string COLUMNS = "id, name, document, enabled, paused_reason, notify_on_failure, "
+    private const string COLUMNS = "id, revision, name, document, enabled, paused_reason, notify_on_failure, "
+        . "(SELECT warning FROM work WHERE work.id=rules.id::text) AS warning, "
+        . "(SELECT due FROM work WHERE work.id=rules.id::text) AS due, "
         . "to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS created_at, "
         . "to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS updated_at";
 
@@ -34,9 +36,10 @@ final readonly class PostgresRules implements Rules, ListedRules
     public function add(Rule $rule): Rule
     {
         $created = $this->write(
-            'INSERT INTO rules (id, name, document, enabled, paused_reason, notify_on_failure, trigger_kind,'
+            'INSERT INTO rules (revision, id, name, document, enabled, paused_reason, notify_on_failure, trigger_kind,'
             . ' created_at, updated_at)'
-            . ' VALUES (:id, :name, CAST(:document AS json), :enabled, :paused, :notify, :kind, :created, :updated)'
+            . ' VALUES (:revision, :id, :name, CAST(:document AS json), :enabled, :paused,'
+            . ' :notify, :kind, :created, :updated)'
             . " ON CONFLICT ((document->>'ruleKey')) DO NOTHING",
             $rule,
         );
@@ -54,7 +57,7 @@ final readonly class PostgresRules implements Rules, ListedRules
     public function save(Rule $rule): void
     {
         $this->write(
-            'UPDATE rules SET name = :name, document = CAST(:document AS json), enabled = :enabled,'
+            'UPDATE rules SET revision=:revision, name = :name, document = CAST(:document AS json), enabled = :enabled,'
             . ' paused_reason = :paused, notify_on_failure = :notify, trigger_kind = :kind, updated_at = :updated'
             . ' WHERE id = :id AND created_at = :created',
             $rule,
@@ -114,6 +117,7 @@ final readonly class PostgresRules implements Rules, ListedRules
             $statement = $this->pdo->prepare($sql);
             $statement->execute([
                 'id' => $rule->id,
+                'revision' => $rule->revision,
                 'name' => $rule->name,
                 'document' => json_encode((object) $rule->document->raw),
                 'enabled' => $rule->enabled ? 't' : 'f',
@@ -166,6 +170,9 @@ final readonly class PostgresRules implements Rules, ListedRules
                 ?? throw new RuntimeException('A stored rule has no time'),
             RunRecords::optionalTime($row['updated_at'] ?? null)
                 ?? throw new RuntimeException('A stored rule has no time'),
+            is_int($row['revision']) ? $row['revision'] : 1,
+            is_int($row['due']) ? gmdate('Y-m-d\TH:i:s.v\Z', $row['due']) : null,
+            is_string($row['warning']) ? $row['warning'] : null,
         );
     }
 }

@@ -160,13 +160,13 @@ final class AutomationsContext implements Context
     #[Given('the tool :tool cannot be run')]
     public function theToolCannotBeRun(string $tool): void
     {
-        $this->services->answer($tool, new RuntimeException('wornways could not be reached'));
+        $this->services->answer($tool, new RuntimeException(explode('_', $tool)[0] . ' could not be reached'));
     }
 
     #[Given('the tool :tool cannot be run once')]
     public function theToolCannotBeRunOnce(string $tool): void
     {
-        $this->services->answer($tool, new RuntimeException('wornways could not be reached'), false);
+        $this->services->answer($tool, new RuntimeException(explode('_', $tool)[0] . ' could not be reached'), false);
     }
 
     #[When('the event :type arrives with:')]

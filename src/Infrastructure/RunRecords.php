@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Infrastructure;
 
+use App\Domain\Document;
+use App\Domain\DocumentCheck;
 use App\Domain\Run;
 use App\Domain\RunStatus;
 use App\Domain\StepRecord;
@@ -59,6 +61,8 @@ final readonly class RunRecords
             throw new RuntimeException('A stored run is not a run');
         }
 
+        $snapshot = self::list($row['snapshot'] ?? null);
+        $document = DocumentCheck::read($snapshot[0] ?? null);
         return new Run(
             $id,
             self::string($row['rule_id'] ?? null),
@@ -80,6 +84,13 @@ final readonly class RunRecords
             self::optionalTime($row['finished_at'] ?? null),
             is_string($row['error'] ?? null) ? $row['error'] : null,
             self::optionalTime($row['counted_at'] ?? null),
+            $document instanceof Document ? $document : null,
+            is_int($snapshot[1] ?? null) ? $snapshot[1] : 1,
+            ($snapshot[2] ?? true) === true,
+            is_int($row['cursor_id']) ? $row['cursor_id'] : 0,
+            is_string($row['dispatch']) ? $row['dispatch'] : null,
+            $row['unsafe'] === true,
+            is_int($row['lifetime']) ? $row['lifetime'] : Run::MAX_DAYS,
         );
     }
 

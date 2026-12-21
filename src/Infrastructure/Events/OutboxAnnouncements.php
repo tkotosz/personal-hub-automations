@@ -87,7 +87,7 @@ final readonly class OutboxAnnouncements implements Announcements
             } elseif ($ruleId !== null && $at !== null) {
                 // Concurrent matches compete for the same row. Only the winner writes to the outbox.
                 $claim = $this->pdo->prepare(
-                    'UPDATE rules SET enabled = false, updated_at = ? WHERE id = ? AND enabled',
+                    'UPDATE rules SET revision=revision+1, enabled = false, updated_at = ? WHERE id = ? AND enabled',
                 );
                 $claim->execute([RunRecords::time($at), $ruleId]);
                 $send = $claim->rowCount() === 1;
@@ -114,5 +114,9 @@ final readonly class OutboxAnnouncements implements Announcements
         if ($this->pdo->inTransaction()) {
             $this->pdo->rollBack();
         }
+    }
+    public function changed(string $id, int $revision, ?string $ruleId): void
+    {
+        $this->record('automations.reminder.changed', $id, ['id' => $id, 'revision' => $revision, 'ruleId' => $ruleId]);
     }
 }

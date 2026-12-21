@@ -20,13 +20,13 @@ use function Safe\preg_match;
  */
 final class DocumentCheck
 {
-    private const array STEP_KINDS = ['call', 'check', 'wait', 'delay', 'notify'];
+    private const array STEP_KINDS = ['call', 'check', 'wait', 'delay', 'notify', 'stop', 'reminder'];
     private const array STEP_KEYS = [
         'call' => ['inputs', 'allowDestructive', 'acceptErrors', 'retryErrors'],
         'check' => [],
         'wait' => ['timeout'],
         'delay' => [],
-        'notify' => [],
+        'notify' => [], 'stop' => [], 'reminder' => [],
     ];
 
     /** @var list<RuleProblem> */
@@ -34,6 +34,8 @@ final class DocumentCheck
 
     /** @var list<string> the ids of the steps read so far */
     private array $earlier = [];
+    /** @var list<string> */
+    private array $ids = [];
 
     private function __construct(private readonly ?Catalog $catalog)
     {
@@ -61,7 +63,13 @@ final class DocumentCheck
             return new InvalidRule([new RuleProblem([], 'A rule is a map with a trigger and steps.')]);
         }
         /** @var array<string, mixed> $raw */
-        $this->unknownKeys($raw, ['trigger', 'steps', 'ruleKey'], []);
+        $this->unknownKeys($raw, ['version', 'trigger', 'steps', 'ruleKey'], []);
+        if (array_key_exists('version', $raw) && $raw['version'] !== 2) {
+            $this->problem(['version'], 'Use version 2.');
+        }
+        if (Privacy::clean($raw) !== $raw) {
+            $this->problem([], 'Credentials cannot be stored in a rule.');
+        }
         if (
             array_key_exists('ruleKey', $raw) && (
             !is_string($raw['ruleKey']) || preg_match('/^[a-zA-Z0-9_.-]{1,100}$/D', $raw['ruleKey']) !== 1
@@ -92,7 +100,23 @@ final class DocumentCheck
             );
         }
 
-        return new Document($raw, $trigger, $steps);
+        return new Document($raw + ['version' => 2], $trigger, $steps);
+    }
+
+    /** @param list<Condition> $if
+     * @param list<string> $path
+     */
+    private function reminder(string $id, array $if, mixed $raw, array $path): ?ActionStep
+    {
+        if (!is_array($raw) || array_is_list($raw)) {
+            return $this->problem([...$path, 'reminder'], 'Expected a reminder definition.');
+        }
+        /** @var array<string,mixed> $fields */
+        $fields = $raw;
+        foreach (ReminderSpec::problems($fields, true) as $problem) {
+            $this->problem([...$path, 'reminder', ...$problem->path], $problem->message);
+        }
+        return new ActionStep($id, $if, $fields);
     }
 
     private function trigger(mixed $raw): ?Trigger
@@ -122,13 +146,11 @@ final class DocumentCheck
 
     private function scheduleTrigger(mixed $raw): ?Trigger
     {
-        $schedule = is_array($raw) && count($raw) === 2
-            ? Schedule::from($raw['every'] ?? null, $raw['at'] ?? null)
-            : null;
+        $schedule = Timing::from($raw);
         if ($schedule === null) {
             return $this->problem(
                 ['trigger', 'schedule'],
-                'A schedule is { every: day, at: "06:30" } or { every: hour, at: ":15" }.',
+                'Choose an absolute at, a five-field cron or an interval every (1m to 366d).',
             );
         }
 
@@ -138,6 +160,20 @@ final class DocumentCheck
     private function manualTrigger(mixed $raw): ?Trigger
     {
         $inputs = is_array($raw) ? ($raw['inputs'] ?? []) : null;
+        $types = [];
+        if (is_array($inputs) && !array_is_list($inputs)) {
+            foreach ($inputs as $name => $type) {
+                if (!is_string($name) || !in_array($type, ['ID', 'Int', 'Float', 'String', 'Boolean', 'JSON'], true)) {
+                    $this->problem(
+                        ['trigger', 'manual', 'inputs', (string)$name],
+                        'Expected ID, Int, Float, String, Boolean or JSON.'
+                    );
+                    continue;
+                }
+                $types[$name] = $type;
+            }
+            $inputs = array_keys($types);
+        }
         if (
             !is_array($raw) || !is_array($inputs) || !array_is_list($inputs)
             || array_filter($inputs, fn (mixed $name): bool => !$this->isName($name)) !== []
@@ -150,23 +186,23 @@ final class DocumentCheck
         $this->unknownKeys($raw, ['inputs'], ['trigger', 'manual']);
 
         /** @var list<string> $inputs */
-        return Trigger::manual($inputs);
+        return Trigger::manual($inputs, $types);
     }
 
     private function step(mixed $raw, int $index, ?Trigger $trigger): ?Step
     {
         $path = ['steps', (string) $index];
         if (!is_array($raw) || array_is_list($raw)) {
-            return $this->problem($path, 'A step is a map with one of call, check, wait, delay or notify.');
+            return $this->problem($path, 'Use a map with one of call, check, wait, delay, stop, reminder or notify.');
         }
         $kinds = array_values(array_intersect(self::STEP_KINDS, array_keys($raw)));
         if (count($kinds) !== 1) {
-            return $this->problem($path, 'A step has exactly one of call, check, wait, delay or notify.');
+            return $this->problem($path, 'Choose exactly one of call, check, wait, delay, stop, reminder or notify.');
         }
         $kind = $kinds[0];
         $this->unknownKeys($raw, ['id', 'if', $kind, ...self::STEP_KEYS[$kind]], $path);
         $id = $raw['id'] ?? 'step' . ($index + 1);
-        if (!$this->isName($id) || in_array($id, $this->earlier, true)) {
+        if (!$this->isName($id) || in_array($id, $this->ids, true)) {
             $this->problem(
                 [...$path, 'id'],
                 'A step id is letters, digits and _, starting with a letter, and unique in the rule.',
@@ -174,16 +210,25 @@ final class DocumentCheck
             $id = 'step' . ($index + 1);
         }
         /** @var string $id */
+        $this->ids[] = $id;
         $this->references($raw, $path, $trigger);
         $if = array_key_exists('if', $raw) ? $this->conditions($raw['if'], [...$path, 'if']) : [];
         $step = match ($kind) {
-            'call' => $this->call($id, $if, $raw, $path),
+            'call' => $this->call($id, $if, $raw, $path, $trigger),
             'check' => new CheckStep($id, $if, $this->conditions($raw['check'], [...$path, 'check'])),
             'wait' => $this->wait($id, $if, $raw, $path),
             'delay' => $this->delay($id, $if, $raw['delay'], $path),
+            'stop' => $raw['stop'] === true ? new ActionStep($id, $if, null)
+                : $this->problem([...$path, 'stop'], 'Use stop: true.'),
+            'reminder' => $this->reminder($id, $if, $raw['reminder'], $path),
             default => $this->notify($id, $if, $raw['notify'], [...$path, 'notify']),
         };
-        $this->earlier[] = $id;
+        if (
+            $step instanceof CallStep || $step instanceof WaitStep || $step instanceof CheckStep
+            || ($step instanceof ActionStep && $step->reminder !== null)
+        ) {
+            $this->earlier[] = $id;
+        }
 
         return $step;
     }
@@ -193,10 +238,10 @@ final class DocumentCheck
      * @param array<array-key, mixed> $raw
      * @param list<string> $path
      */
-    private function call(string $id, array $if, array $raw, array $path): ?CallStep
+    private function call(string $id, array $if, array $raw, array $path, ?Trigger $trigger): ?CallStep
     {
         $name = $raw['call'];
-        $inputs = $raw['inputs'] ?? [];
+        $inputs = array_key_exists('inputs', $raw) ? $raw['inputs'] : [];
         $allow = $raw['allowDestructive'] ?? false;
         $accept = $raw['acceptErrors'] ?? [];
         $retry = $raw['retryErrors'] ?? [];
@@ -204,16 +249,20 @@ final class DocumentCheck
             return $this->problem([...$path, 'call'], 'call names a tool (wornways_render).');
         }
         if (!is_array($inputs) || ($inputs !== [] && array_is_list($inputs))) {
-            return $this->problem([...$path, 'inputs'], 'inputs is a map of the tool\'s input names to values.');
+            $this->problem([...$path, 'inputs'], 'inputs is a map of the tool\'s input names to values.');
+            $inputs = [];
         }
         if (!is_bool($allow)) {
-            return $this->problem([...$path, 'allowDestructive'], 'allowDestructive is true or false.');
+            $this->problem([...$path, 'allowDestructive'], 'allowDestructive is true or false.');
+            $allow = false;
         }
         if (!is_array($accept) || !array_is_list($accept) || array_filter($accept, is_string(...)) !== $accept) {
-            return $this->problem([...$path, 'acceptErrors'], 'acceptErrors is a list of userError codes (NOT_FOUND).');
+            $accept = [];
+            $this->problem([...$path, 'acceptErrors'], 'acceptErrors is a list of userError codes (NOT_FOUND).');
         }
         if (!is_array($retry) || !array_is_list($retry) || array_filter($retry, is_string(...)) !== $retry) {
-            return $this->problem(
+            $retry = [];
+            $this->problem(
                 [...$path, 'retryErrors'],
                 'retryErrors is a list of userError codes (NOT_IN_LIBRARY).',
             );
@@ -228,6 +277,9 @@ final class DocumentCheck
                 'A userError code is either accepted or retried, not both: ' . implode(', ', $both) . '.',
             );
         }
+        if (str_starts_with($name, 'automations_')) {
+            $this->problem([...$path, 'call'], 'Use local actions instead of calling Automations.');
+        }
         $tool = $this->catalog?->tool($name);
         if ($this->catalog !== null && $tool === null) {
             $this->problem([...$path, 'call'], "No service offers the tool $name.");
@@ -239,6 +291,21 @@ final class DocumentCheck
                 }
             }
             foreach ($tool->inputs as $input) {
+                $value = $inputs[$input->name] ?? null;
+                $matches = true;
+                if (
+                    is_string($value) && preg_match(Values::ONLY_A_REFERENCE, $value, $ref) === 1
+                    && str_starts_with($ref[1] ?? '', 'trigger.inputs.')
+                ) {
+                    $source = $trigger->types[substr($ref[1], 15)] ?? null;
+                    $target = rtrim($input->type, '!');
+                    $matches = $source === null || $target === 'JSON' || $source === 'JSON' || $source === $target
+                        || ($source === 'Int' && $target === 'Float')
+                        || ($target === 'ID' && in_array($source, ['String', 'Int'], true));
+                }
+                if (array_key_exists($input->name, $inputs) && (!$matches || !$input->accepts($value, true))) {
+                    $this->problem([...$path, 'inputs', $input->name], "Expected $input->type.");
+                }
                 if ($input->required && !array_key_exists($input->name, $inputs)) {
                     $this->problem([...$path, 'inputs'], "$name needs the input {$input->name} ({$input->type}).");
                 }
@@ -324,7 +391,16 @@ final class DocumentCheck
                 'notify has a title, and may have text, link (an admin path, /videos), urgency and once.',
             );
         }
-        $this->unknownKeys($raw, ['title', 'text', 'link', 'urgency', 'once', 'oncePer'], $path);
+        $keys = ['title', 'text', 'link', 'urgency', 'once', 'oncePer', 'channels', 'expiresIn'];
+        $this->unknownKeys($raw, $keys, $path);
+        $channels = $raw['channels'] ?? null;
+        $expires = Duration::from($raw['expiresIn'] ?? null);
+        if ($channels !== null && !Notification::channel($channels)) {
+            $this->problem([...$path, 'channels'], 'Unknown notification channels.');
+        }
+        if (isset($raw['expiresIn']) && $expires === null) {
+            $this->problem([...$path, 'expiresIn'], 'Expected a duration.');
+        }
         $key = $raw['oncePer'] ?? null;
         if (
             array_key_exists('oncePer', $raw) && (
@@ -343,7 +419,7 @@ final class DocumentCheck
         if ($text !== null && !is_string($text)) {
             $this->problem([...$path, 'text'], 'text is a text.');
         }
-        if ($link !== null && (!is_string($link) || !str_starts_with($link, '/'))) {
+        if ($link !== null && (!is_string($link) || !Notification::link($link))) {
             $this->problem([...$path, 'link'], 'link is a path in the admin app, starting with /.');
         }
         if ($urgency === null) {
@@ -359,6 +435,8 @@ final class DocumentCheck
             $urgency ?? Urgency::Normal,
             $once === true,
             is_string($key) ? $key : null,
+            is_string($channels) ? $channels : null,
+            $expires,
         );
     }
 
@@ -432,7 +510,9 @@ final class DocumentCheck
         foreach (Values::references($raw) as $reference) {
             $parts = explode('.', $reference);
             $problem = match ($parts[0]) {
-                'trigger', 'run' => null,
+                'run' => count($parts) === 2 && in_array($parts[1], ['id', 'ruleId', 'startedAt'], true)
+                    ? null : 'names no run field',
+                'trigger' => $this->triggerField($trigger, $parts[1] ?? ''),
                 'steps' => !in_array($parts[1] ?? '', $this->earlier, true)
                     ? 'refers to a step that does not come before this one'
                     : null,
@@ -448,6 +528,18 @@ final class DocumentCheck
                 $this->problem($path, "The reference {{ $reference }} $problem.");
             }
         }
+    }
+
+    private function triggerField(?Trigger $trigger, string $field): ?string
+    {
+        $fields = match ($trigger?->kind) {
+            TriggerKind::Event => ['id', 'type', 'source', 'data', 'subject'],
+            TriggerKind::Manual => ['inputs'],
+            TriggerKind::Schedule => ['slot'],
+            null => [],
+        };
+        return $trigger === null || in_array($field, ['kind', 'time', ...$fields], true)
+            ? null : 'names no field on this trigger';
     }
 
     /**

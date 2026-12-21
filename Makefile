@@ -39,3 +39,8 @@ dev-down: ## Stop the standalone PostgreSQL
 
 deploy: ## Deploy the latest main commit to the server once its image is on Docker Hub
 	PLATFORM_DIR=$(PLATFORM_DIR) bin/deploy
+
+.PHONY: demo
+demo: ## Run a synthetic morning and a dentist reminder without platform credentials or network calls
+	$(DEV) build -q automations-dev
+	$(RUN) --no-deps automations-dev sh -c 'composer install -q --no-progress && php bin/demo'

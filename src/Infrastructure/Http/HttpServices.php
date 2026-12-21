@@ -28,13 +28,15 @@ final readonly class HttpServices implements Services
     ) {
     }
 
-    public function call(Tool $tool, array $inputs): CallAnswer
+    public function call(Tool $tool, array $inputs, ?string $key = null): CallAnswer
     {
         $address = $this->catalog->address($tool->service)
             ?? throw new RuntimeException("$tool->service is not running (it is not in the catalog)");
         try {
             $response = $this->http->request('POST', $address, [
-                'headers' => ['authorization' => "Bearer $this->ownerToken", 'accept' => 'application/json'],
+                'max_redirects' => 0, 'max_duration' => 40,
+                'headers' => [...($key === null ? [] : ['Idempotency-Key' => $key]),
+                    'authorization' => "Bearer $this->ownerToken", 'accept' => 'application/json'],
                 'json' => [
                     'query' => $tool->operation,
                     'operationName' => $tool->operationName,
@@ -46,7 +48,7 @@ final readonly class HttpServices implements Services
             $body = $response->getContent(false);
         } catch (ExceptionInterface $exception) {
             throw new RuntimeException(
-                "$tool->service could not be reached: " . $exception->getMessage(),
+                "$tool->service could not be reached",
                 0,
                 $exception,
             );
@@ -58,11 +60,7 @@ final readonly class HttpServices implements Services
         }
         $errors = is_array($answer) ? ($answer['errors'] ?? null) : null;
         if (is_array($errors) && $errors !== []) {
-            $first = is_array($errors[0] ?? null) ? $errors[0] : [];
-            throw new RuntimeException(
-                "$tool->service answered an error: "
-                . (is_string($first['message'] ?? null) ? $first['message'] : 'unknown'),
-            );
+            throw new RuntimeException("$tool->service returned GraphQL errors");
         }
         $data = is_array($answer) ? ($answer['data'] ?? null) : null;
         if ($status !== 200 || !is_array($data)) {

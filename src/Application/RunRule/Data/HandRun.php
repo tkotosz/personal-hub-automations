@@ -8,7 +8,7 @@ namespace App\Application\RunRule\Data;
 final readonly class HandRun
 {
     /** @param array<string, mixed> $inputs */
-    public function __construct(public string $id, public array $inputs)
+    public function __construct(public string $id, public array $inputs, public ?string $requestId = null)
     {
     }
 }

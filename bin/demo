@@ -1,0 +1,57 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use App\Application\AdvanceRuns\AdvanceRuns;
+use App\Application\AdvanceRuns\Data\AdvanceRound;
+use App\Application\StartScheduled\Data\ScheduleRound;
+use App\Application\StartScheduled\StartScheduled;
+use App\Infrastructure\InMemory\InMemoryAnnouncements;
+use App\Presentation\Http\GraphQL\AdminSubgraph;
+use App\Tests\Doubles\SettableClock;
+use App\Tests\TestContainer;
+use Turnout\Pipeline\BrokenPipe;
+use Turnout\Pipelines;
+
+use function Safe\file_get_contents;
+use function Safe\json_decode;
+use function Safe\json_encode;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$container = TestContainer::create();
+$api = $container->get(AdminSubgraph::class)->subgraph();
+$clock = $container->get(SettableClock::class);
+$pipelines = $container->get(Pipelines::class);
+$document = json_decode(file_get_contents(dirname(__DIR__) . '/docs/weekday.json'), true);
+$preview = $api->execute('query($d:JSON!){ validateAutomationRule(document:$d){times userErrors{message}} }',
+    ['d' => $document]);
+$created = $api->execute(<<<'GRAPHQL'
+    mutation Demo($rule: JSON!, $reminder: JSON!) {
+      createAutomationRule(input: {name: "Morning", document: $rule}) {
+        rule { name nextStart } userErrors { message }
+      }
+      createAutomationReminder(definition: $reminder) {
+        reminder { title nextAlert } userErrors { message }
+      }
+    }
+    GRAPHQL, ['rule' => $document, 'reminder' => ['title' => 'Call dentist', 'date' => '2026-12-16', 'time' => '09:00']]);
+$clock->later('P1D');
+$scheduled = $pipelines->run(StartScheduled::class, new ScheduleRound());
+$advanced = $pipelines->run(AdvanceRuns::class, new AdvanceRound(10));
+if ($scheduled instanceof BrokenPipe || $advanced instanceof BrokenPipe) {
+    throw new RuntimeException('Worker round failed.');
+}
+$agenda = $api->execute(<<<'GRAPHQL'
+    {
+      automationAgenda(from:"2026-12-16", to:"2026-12-16") { nodes { title date status nextAlert } }
+      automationRuns { nodes { ruleName status steps { kind status } } }
+    }
+    GRAPHQL);
+$requests = [];
+foreach ($container->get(InMemoryAnnouncements::class)->notifications as $notification) {
+    $requests[] = $notification->data();
+}
+echo json_encode(compact('preview', 'created', 'agenda', 'requests'), JSON_PRETTY_PRINT), "\n";
+exit(count($requests) === 2 && !isset($preview['errors']) && !isset($agenda['errors']) ? 0 : 1);

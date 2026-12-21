@@ -1,3 +1,4 @@
+version: 2
 # The story highlight: a
 # 15-second highlight in story size for every new activity that started within the last 48 hours
 # and has a track; a notification when it is ready (or failed); the video deleted two days later

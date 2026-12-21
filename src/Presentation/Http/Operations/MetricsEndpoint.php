@@ -52,11 +52,26 @@ final readonly class MetricsEndpoint
             '# HELP automations_runs Runs kept (30 days after they end), by status.',
             '# TYPE automations_runs gauge',
         ];
-        foreach (['RUNNING', 'WAITING', 'SUCCEEDED', 'STOPPED', 'FAILED', 'CANCELLED', 'TIMED_OUT'] as $status) {
+        foreach (
+            ['UNCERTAIN', 'RUNNING', 'WAITING', 'SUCCEEDED', 'STOPPED',
+            'FAILED', 'CANCELLED', 'TIMED_OUT'] as $status
+        ) {
             $lines[] = 'automations_runs{status="' . $status . '"} '
                 . $this->count("SELECT COUNT(*) FROM runs WHERE status = '$status'");
         }
 
+        $beat = $this->count("SELECT due FROM work WHERE id='worker'");
+        $oldest = $this->count("SELECT min(due) FROM work WHERE kind <> 'heartbeat'");
+        $lines[] = 'automations_worker_last_round_seconds ' . $beat;
+        $lines[] = 'automations_worker_healthy ' . ($beat > time() - 180 ? 1 : 0);
+        $lines[] = 'automations_oldest_overdue_seconds ' . ($oldest === 0 ? 0 : max(0, time() - $oldest));
+        $lines[] = 'automations_schedule_warnings '
+            . $this->count("SELECT count(*) FROM work WHERE warning IS NOT NULL");
+        $lines[] = 'automations_retries_pending ' . $this->count(
+            "SELECT count(*) FROM runs WHERE status='WAITING' AND dispatch IS NULL AND "
+            . ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql' ? "steps::jsonb->-1->>'kind'='call'"
+            : "json_extract(steps,'$[#-1].kind')='call'")
+        );
         return implode("\n", $lines) . "\n";
     }
 

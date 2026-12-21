@@ -1,3 +1,4 @@
+version: 2
 trigger: { event: sync.item.received }
 steps:
   - check:

@@ -27,6 +27,8 @@ use Tkotosz\Container\Container;
 use Turnout\Kernel;
 use Turnout\Trace\Traces;
 
+use function Safe\file_get_contents;
+
 /**
  * The application's own container (config/services.php, as the kernel boots it) with the in-memory
  * rules, runs and announcements in place of PostgreSQL and the outbox, a catalog and services the
@@ -87,9 +89,16 @@ final class TestContainer
     {
         $pdo = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $pdo->exec('CREATE TABLE rules (id TEXT PRIMARY KEY, enabled BOOLEAN, paused_reason TEXT)');
-        $pdo->exec('CREATE TABLE runs (id TEXT PRIMARY KEY, status TEXT)');
+        $pdo->exec('CREATE TABLE runs (id TEXT PRIMARY KEY, status TEXT, steps TEXT, dispatch TEXT)');
         $pdo->exec('CREATE TABLE outbox (id TEXT PRIMARY KEY)');
 
+        $sql = file_get_contents(dirname(__DIR__) . '/migrations/005-execution.sql');
+        $sql = explode('-- Run transitions', $sql)[0];
+        $pdo->exec(str_replace(
+            'bigint GENERATED ALWAYS AS IDENTITY',
+            'INTEGER',
+            substr($sql, strpos($sql, 'CREATE TABLE work') ?: 0)
+        ));
         return $pdo;
     }
 }

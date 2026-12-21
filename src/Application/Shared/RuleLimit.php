@@ -11,6 +11,7 @@ use App\Domain\Rule;
 use App\Domain\Rules;
 use App\Domain\Run;
 use App\Domain\Runs;
+use App\Domain\Scheduler;
 use App\Domain\Urgency;
 use DateTimeImmutable;
 use RuntimeException;
@@ -22,8 +23,12 @@ use RuntimeException;
  */
 final readonly class RuleLimit
 {
-    public function __construct(private Rules $rules, private Runs $runs, private Announcements $announcements)
-    {
+    public function __construct(
+        private Scheduler $scheduler,
+        private Rules $rules,
+        private Runs $runs,
+        private Announcements $announcements,
+    ) {
     }
 
     /**
@@ -43,6 +48,7 @@ final readonly class RuleLimit
                 $now,
             );
             $this->rules->save($rule);
+            $this->scheduler->forget($rule->id);
             $this->announcements->notify(new Notification(
                 $rule->id,
                 "rule-paused:{$rule->id}:{$now->format('Y-m-d\TH:i')}",

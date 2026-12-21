@@ -4,7 +4,7 @@ Feature: Rules start on a schedule
   I want scheduled rules to start at their time, in my time zone
 
   Rules:
-    - Every day at a time, or every hour at a minute, in the owner's time zone (Europe/Budapest).
+    - One time, calendar times in the owner’s zone or an anchored elapsed interval.
     - A rule starts once for each of its times.
 
   Background:
@@ -36,3 +36,42 @@ Feature: Rules start on a schedule
       """
     When 120 minutes pass
     Then the rule "Quarter past" ran 2 times
+
+  Scenario: A weekday routine catches up only the latest missed morning
+    Given it is "2026-12-15T05:28:00Z"
+    And the owner has the rule "Weekdays":
+      """
+      version: 2
+      trigger: { schedule: { cron: "0 8 * * 1-5" } }
+      steps:
+        - call: activities_list
+      """
+    And it is "2026-12-21T09:00:00Z"
+    When 1 minutes pass
+    Then "activities_list" was called 1 times
+
+  Scenario: A distant one-off has no run until it fires late
+    Given it is "2026-12-15T05:28:00Z"
+    And the owner has the rule "Future":
+      """
+      trigger: { schedule: { at: "2031-12-15T09:00:00+01:00" } }
+      steps:
+        - call: activities_list
+      """
+    When 1 minutes pass
+    Then the rule "Future" ran 0 times
+    Given it is "2031-12-17T09:00:00Z"
+    When 2 minutes pass
+    Then "activities_list" was called 1 times
+
+  Scenario: Disabling a pending start removes it
+    Given it is "2026-12-15T05:28:00Z"
+    And the owner has the rule "Later":
+      """
+      trigger: { schedule: { at: "2026-12-15T06:00:00Z" } }
+      steps:
+        - call: activities_list
+      """
+    And the rule "Later" is off
+    When 1 hours pass
+    Then the rule "Later" ran 0 times

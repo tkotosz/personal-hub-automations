@@ -25,6 +25,23 @@ final readonly class Tool
     ) {
     }
 
+    public function retrySafe(): bool
+    {
+        return !$this->writes;
+    }
+
+    /** @param array<string,mixed> $inputs */
+    public function accepts(array $inputs): bool
+    {
+        foreach ($inputs as $name => $value) {
+            if ($this->input($name)?->accepts($value) !== true) {
+                return false;
+            }
+        }
+        return array_all($this->inputs, static fn (ToolInput $i): bool =>
+            !$i->required || array_key_exists($i->name, $inputs));
+    }
+
     public function input(string $name): ?ToolInput
     {
         foreach ($this->inputs as $input) {

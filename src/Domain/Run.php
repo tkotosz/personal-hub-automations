@@ -48,6 +48,13 @@ final class Run
         public private(set) ?string $error,
         /** when it counted toward its rule's limit; null until it passes the rule's first check */
         public private(set) ?DateTimeImmutable $countedAt = null,
+        public readonly ?Document $snapshot = null,
+        public readonly int $revision = 1,
+        public readonly bool $reportFailure = true,
+        public int $cursor = 0,
+        public ?string $dispatch = null,
+        public bool $unsafe = false,
+        public int $lifetime = self::MAX_DAYS,
     ) {
     }
 
@@ -74,6 +81,9 @@ final class Run
             null,
             null,
             self::countsAtStart($rule) ? $at : null,
+            $rule->document,
+            $rule->revision,
+            $rule->notifyOnFailure,
         );
     }
 
@@ -164,8 +174,24 @@ final class Run
         $this->resumeAt = $until;
     }
 
+    public function uncertain(): void
+    {
+        $this->dispatch = null;
+        $this->status = RunStatus::Uncertain;
+        $this->resumeAt = null;
+        $this->error = 'The write may have succeeded. Check the recipient before resolving.';
+    }
+
+    public function resolve(): void
+    {
+        $this->error = null;
+        $this->unsafe = false;
+        $this->resume();
+    }
+
     public function finish(RunStatus $status, DateTimeImmutable $at, ?string $error): void
     {
+        $this->dispatch = null;
         $this->status = $status;
         $this->finishedAt = $at;
         $this->error = $error;
@@ -176,6 +202,6 @@ final class Run
     /** Whether it is past the run's 7 days. */
     public function tooOld(DateTimeImmutable $now): bool
     {
-        return Duration::days(self::MAX_DAYS)->after($this->startedAt) <= $now;
+        return Duration::days($this->lifetime)->after($this->startedAt) <= $now;
     }
 }

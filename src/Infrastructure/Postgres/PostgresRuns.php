@@ -6,7 +6,6 @@ namespace App\Infrastructure\Postgres;
 
 use App\Application\ListRuns\ReadModel\ListedRuns;
 use App\Application\ListRuns\ReadModel\RunPage;
-use App\Domain\Duration;
 use App\Domain\Run;
 use App\Domain\Runs;
 use App\Domain\RunStatus;
@@ -25,12 +24,12 @@ final readonly class PostgresRuns implements Runs, ListedRuns
 {
     private const string TIME = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
     private const string COLUMNS = 'id, rule_id, rule_name, start_key, trigger, status, steps, next_step, '
-        . 'waiting_for, error, '
+        . 'waiting_for, error, snapshot, cursor_id, dispatch, unsafe, lifetime, '
         . "to_char(resume_at AT TIME ZONE 'UTC', " . self::TIME . ') AS resume_at, '
         . "to_char(started_at AT TIME ZONE 'UTC', " . self::TIME . ') AS started_at, '
         . "to_char(finished_at AT TIME ZONE 'UTC', " . self::TIME . ') AS finished_at, '
         . "to_char(counted_at AT TIME ZONE 'UTC', " . self::TIME . ') AS counted_at';
-    private const string UNFINISHED = "status IN ('RUNNING', 'WAITING')";
+    private const string UNFINISHED = "status IN ('RUNNING', 'WAITING','UNCERTAIN')";
 
     public function __construct(private PDO $pdo)
     {
@@ -41,13 +40,17 @@ final readonly class PostgresRuns implements Runs, ListedRuns
         try {
             $insert = $this->pdo->prepare(
                 'INSERT INTO runs (id, rule_id, rule_name, start_key, trigger, status, steps, next_step, waiting_for,'
-                . ' wait_types, resume_at, started_at, finished_at, error, counted_at) VALUES (:id, :rule, :name,'
+                . ' wait_types, resume_at, started_at, finished_at, error, counted_at,'
+                . ' snapshot, cursor_id,dispatch,unsafe,lifetime)'
+                . ' VALUES (:id, :rule, :name,'
                 . ' :key, CAST(:trigger AS json), :status, CAST(:steps AS json), :next, CAST(:waiting AS json),'
-                . ' CAST(:types AS text[]), :resume, :started, :finished, :error, :counted)'
+                . ' CAST(:types AS text[]), :resume, :started, :finished, :error,'
+                . ' :counted,:snapshot,:cursor,:dispatch,:unsafe,:lifetime)'
                 . ' ON CONFLICT (rule_id, start_key) WHERE start_key IS NOT NULL DO NOTHING',
             );
             $insert->execute([
                 ...$this->values($run),
+                'snapshot' => json_encode([$run->snapshot?->raw, $run->revision, $run->reportFailure]),
                 'rule' => $run->ruleId,
                 'name' => $run->ruleName,
                 'key' => $run->startKey,
@@ -67,7 +70,8 @@ final readonly class PostgresRuns implements Runs, ListedRuns
             $this->pdo->prepare(
                 'UPDATE runs SET status = :status, steps = CAST(:steps AS json), next_step = :next,'
                 . ' waiting_for = CAST(:waiting AS json), wait_types = CAST(:types AS text[]), resume_at = :resume,'
-                . ' finished_at = :finished, error = :error, counted_at = :counted WHERE id = :id',
+                . ' finished_at = :finished, error = :error, counted_at = :counted, cursor_id=:cursor,'
+                . ' dispatch=:dispatch,unsafe=:unsafe,lifetime=:lifetime WHERE id = :id',
             )->execute($this->values($run));
         } catch (PDOException $exception) {
             throw new RuntimeException('The runs could not be saved: ' . $exception->getMessage(), 0, $exception);
@@ -86,10 +90,11 @@ final readonly class PostgresRuns implements Runs, ListedRuns
     public function due(DateTimeImmutable $now, int $limit): array
     {
         return $this->select(
-            'SELECT ' . self::COLUMNS . " FROM runs WHERE status = 'RUNNING'"
-            . " OR (status = 'WAITING' AND (resume_at <= :now OR started_at <= :old))"
-            . ' ORDER BY started_at, id LIMIT ' . max(1, $limit),
-            ['now' => RunRecords::time($now), 'old' => RunRecords::time(Duration::days(Run::MAX_DAYS)->before($now))],
+            'SELECT ' . self::COLUMNS . " FROM runs WHERE id IN (SELECT id::uuid FROM work"
+            . " WHERE kind='run' AND due <= :epoch) AND (status = 'RUNNING' OR resume_at <= :now"
+            . " OR started_at + lifetime * interval '24 hours' <= :clock)"
+            . ' ORDER BY started_at, sequence_no LIMIT ' . max(1, $limit),
+            ['epoch' => $now->getTimestamp(), 'now' => RunRecords::time($now), 'clock' => RunRecords::time($now)],
         );
     }
 
@@ -126,6 +131,10 @@ final readonly class PostgresRuns implements Runs, ListedRuns
     public function purge(DateTimeImmutable $before): int
     {
         try {
+            $this->pdo->prepare('UPDATE receipts SET payload=NULL WHERE received < ? AND payload IS NOT NULL'
+                . ' AND seq <= (SELECT COALESCE(min(cursor_id),9223372036854775807) FROM'
+                . ' runs WHERE finished_at IS NULL)')
+                ->execute([$before->getTimestamp()]);
             $delete = $this->pdo->prepare('DELETE FROM runs WHERE finished_at < ?');
             $delete->execute([RunRecords::time($before)]);
 
@@ -171,6 +180,8 @@ final readonly class PostgresRuns implements Runs, ListedRuns
 
         return [
             'id' => $run->id,
+            'cursor' => $run->cursor, 'dispatch' => $run->dispatch, 'unsafe' => $run->unsafe ? 't' : 'f',
+            'lifetime' => $run->lifetime,
             'status' => $run->status->value,
             'steps' => json_encode(RunRecords::steps($run)),
             'next' => $run->next,
@@ -204,7 +215,7 @@ final readonly class PostgresRuns implements Runs, ListedRuns
             if (!is_array($row)) {
                 continue;
             }
-            foreach (['trigger', 'steps', 'waiting_for'] as $json) {
+            foreach (['trigger', 'steps', 'waiting_for', 'snapshot'] as $json) {
                 $row[$json] = json_decode(is_string($row[$json] ?? null) ? $row[$json] : 'null', true);
             }
             $runs[] = RunRecords::run($row);

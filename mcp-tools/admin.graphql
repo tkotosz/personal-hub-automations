@@ -6,7 +6,7 @@
 query AutomationsCatalog
 @mcpTool(name: "automations_catalog", description: "What a rule can use: every tool a `call` step can run (name, service, description, inputs with type and required, writes, destructive) and the event types the services publish (patterns: * is one word). Read it before writing a rule.") {
   automationCatalog {
-    tools { name service description writes destructive inputs { name type required } }
+    tools { name service description writes retrySafe destructive inputs { name type required } }
     events
   }
 }
@@ -14,14 +14,14 @@ query AutomationsCatalog
 query AutomationsListRules($first: Int = 50, $after: String)
 @mcpTool(name: "automations_list_rules", description: "The owner's automation rules by name: on or off (and why one paused itself), what starts it, its document. A rule opens at {ADMIN_URL}/automations?rule=<id>. Page with `after` = the previous page's endCursor.") {
   automationRules(first: $first, after: $after) {
-    nodes { id name enabled pausedReason triggerKind triggerEvent notifyOnFailure document updatedAt }
+    nodes { id name revision nextStart scheduleWarning enabled pausedReason triggerKind triggerEvent notifyOnFailure document updatedAt }
     pageInfo { hasNextPage endCursor }
     totalCount
   }
 }
 
 mutation AutomationsCreateRule($name: String!, $document: JSON!, $notifyOnFailure: Boolean)
-@mcpTool(name: "automations_create_rule", description: "Makes a rule, on at once. An optional top-level ruleKey returns an existing rule on repeat creation. `document` is JSON: { \"trigger\": T, \"steps\": [S, …] }. T is one of { \"event\": \"activities.activity.imported\" }, { \"schedule\": { \"every\": \"day\", \"at\": \"06:30\" } } (or every hour, at \":15\"; the owner's time zone), { \"manual\": { \"inputs\": [\"name\"] } }. Each step (1 to 50) may have \"id\" (for references) and \"if\" (conditions: skipped unless all hold), and one of: { \"call\": \"<tool>\", \"inputs\": {…}, \"allowDestructive\": true (needed for destructive tools), \"acceptErrors\": [\"NOT_FOUND\"] (userError codes that count as done), \"retryErrors\": [\"NOT_IN_LIBRARY\"] (userError codes tried again after 1, 5 and 25 minutes, like a service that cannot be reached) } (result: the operation's data); { \"check\": [conditions] } (the run stops quietly unless all hold); { \"wait\": [{ \"event\": \"<type>\", \"match\": { \"data.jobId\": \"{{ steps.render.renderVideo.render.id }}\" } }], \"timeout\": \"2h\" } (result: the event); { \"delay\": \"2d\" }; { \"notify\": { \"title\", \"text\", \"link\": \"/videos?video=…\", \"urgency\": \"low|normal|high\", \"oncePer\": \"{{ trigger.data.fields.imdbId.0 }}\" (optional, one automatic notification per rule and key, omit once), \"once\": true (optional, final step only, turns the rule off after the first automatic notification) } }. A condition is { \"value\": <value>, <operator>: <operand> } with one operator: equals, notEquals, in, notIn, exists (true/false), contains, hasAny (list intersection), hasPhrase and lacksPhrase (list of whole phrases ignoring punctuation and case), matches (case-insensitive whole text, * matches any text), greaterThan, lessThan, within (\"48h\": a time in the last 48 hours), olderThan. Values refer to what is known as {{ trigger.data.id }}, {{ trigger.subject }}, {{ trigger.inputs.<name> }}, {{ steps.<id>.<path> }}, {{ run.id }}; a text that is only one reference keeps the value's type. Durations: 30s, 15m, 2h, 2d (at most 7d). Every problem comes back as a userError at its place. A failed run notifies the owner unless notifyOnFailure is false.") {
+@mcpTool(name: "automations_create_rule", description: "Makes a rule, on at once. An optional top-level ruleKey returns an existing rule on repeat creation. `document` is JSON: { \"trigger\": T, \"steps\": [S, …] }. T is one of { \"event\": \"activities.activity.imported\" }, { \"schedule\": { \"every\": \"day\", \"at\": \"06:30\" } } (or every hour, at \":15\"; the owner's time zone), { \"manual\": { \"inputs\": [\"name\"] } }. Each step (1 to 50) may have \"id\" (for references) and \"if\" (conditions: skipped unless all hold), and one of: { \"call\": \"<tool>\", \"inputs\": {…}, \"allowDestructive\": true (needed for destructive tools), \"acceptErrors\": [\"NOT_FOUND\"] (userError codes that count as done), \"retryErrors\": [\"NOT_IN_LIBRARY\"] (userError codes tried again after 1, 5 and 25 minutes, transport errors retry only safe operations) } (result: the operation's data); { \"check\": [conditions] } (the run stops quietly unless all hold); { \"wait\": [{ \"event\": \"<type>\", \"match\": { \"data.jobId\": \"{{ steps.render.renderVideo.render.id }}\" } }], \"timeout\": \"2h\" } (result: the event); { \"delay\": \"2d\" }; { \"notify\": { \"title\", \"text\", \"link\": \"/videos?video=…\", \"urgency\": \"low|normal|high\", \"oncePer\": \"{{ trigger.data.fields.imdbId.0 }}\" (optional, one automatic notification per rule and key, omit once), \"once\": true (optional, final step only, turns the rule off after the first automatic notification) } }. A condition is { \"value\": <value>, <operator>: <operand> } with one operator: equals, notEquals, in, notIn, exists (true/false), contains, hasAny (list intersection), hasPhrase and lacksPhrase (list of whole phrases ignoring punctuation and case), matches (case-insensitive whole text, * matches any text), greaterThan, lessThan, within (\"48h\": a time in the last 48 hours), olderThan. Values refer to what is known as {{ trigger.data.id }}, {{ trigger.subject }}, {{ trigger.inputs.<name> }}, {{ steps.<id>.<path> }}, {{ run.id }}; a text that is only one reference keeps the value's type. Durations: 30s, 15m, 2h, 2d (at most 7d). Every problem comes back as a userError at its place. A failed run notifies the owner unless notifyOnFailure is false.") {
   createAutomationRule(input: { name: $name, document: $document, notifyOnFailure: $notifyOnFailure }) {
     rule { id name enabled triggerKind triggerEvent }
     userErrors { path code message }
@@ -29,7 +29,7 @@ mutation AutomationsCreateRule($name: String!, $document: JSON!, $notifyOnFailur
 }
 
 mutation AutomationsUpdateRule($id: ID!, $name: String!, $document: JSON!, $notifyOnFailure: Boolean)
-@mcpTool(name: "automations_update_rule", description: "Replaces a rule's name and document (the whole document, as automations_create_rule describes it; checked the same way); on or off stays as it was. Runs already started go on with the rule's new steps from the step they are at.") {
+@mcpTool(name: "automations_update_rule", description: "Replaces a rule's name and document (the whole document, as automations_create_rule describes it; checked the same way); on or off stays as it was. Runs already started keep their original steps.") {
   updateAutomationRule(input: { id: $id, name: $name, document: $document, notifyOnFailure: $notifyOnFailure }) {
     rule { id name enabled triggerKind triggerEvent updatedAt }
     userErrors { path code message }
@@ -60,16 +60,16 @@ mutation AutomationsDeleteRule($id: ID!)
   }
 }
 
-mutation AutomationsRunRule($id: ID!, $inputs: JSON)
+mutation AutomationsRunRule($id: ID!, $inputs: JSON, $requestId: ID)
 @mcpTool(name: "automations_run_rule", description: "Runs a rule now, on or off. `inputs` is a map: a manual rule's inputs ({{ trigger.inputs.<name> }}); for an event rule they are also the event's data ({{ trigger.data.<field> }}), to try it with made-up data. The run goes on in the background: follow it with automations_get_run.") {
-  runAutomationRule(input: { id: $id, inputs: $inputs }) {
+  runAutomationRule(input: { id: $id, inputs: $inputs, requestId: $requestId }) {
     run { id status startedAt }
     userErrors { path code message }
   }
 }
 
 query AutomationsListRuns($ruleId: ID, $status: AutomationRunStatus, $first: Int = 20, $after: String)
-@mcpTool(name: "automations_list_runs", description: "Runs, newest first: of one rule (`ruleId`) or all, in one state (RUNNING, WAITING, SUCCEEDED, STOPPED: a check did not hold, FAILED, CANCELLED, TIMED_OUT) or any. Runs are kept 30 days after they end. A run opens at {ADMIN_URL}/automations?run=<id>.") {
+@mcpTool(name: "automations_list_runs", description: "Runs, newest first: of one rule (`ruleId`) or all, in one state (RUNNING, WAITING, SUCCEEDED, STOPPED: a check did not hold, UNCERTAIN, FAILED, CANCELLED, TIMED_OUT) or any. Runs are kept 30 days after they end. A run opens at {ADMIN_URL}/automations?run=<id>.") {
   automationRuns(ruleId: $ruleId, status: $status, first: $first, after: $after) {
     nodes { id ruleId ruleName status startedAt finishedAt error resumeAt }
     pageInfo { hasNextPage endCursor }
@@ -80,7 +80,98 @@ query AutomationsListRuns($ruleId: ID, $status: AutomationRunStatus, $first: Int
 query AutomationsGetRun($id: ID!)
 @mcpTool(name: "automations_get_run", description: "One run in full: what started it (trigger), its status and error, what it waits for, and every step's inputs, result, error and tries.") {
   automationRun(id: $id) {
-    id ruleId ruleName trigger status error waitingFor resumeAt startedAt finishedAt
+    id ruleId ruleName revision snapshot trigger status error waitingFor resumeAt startedAt finishedAt
     steps { stepId kind status inputs result error attempts startedAt finishedAt }
+  }
+}
+
+query AutomationsValidateRule($document: JSON!, $time: String)
+@mcpTool(name: "automations_validate_rule", description: "Check a rule and preview ten scheduled instants. Schedules use at (ISO instant), cron (five numeric fields plus optional zone), or every (duration with optional anchor).") {
+  validateAutomationRule(document: $document, time: $time) {
+    times decisions userErrors { path code message }
+  }
+}
+
+query AutomationsDryRun($document: JSON!, $event: JSON, $inputs: JSON, $time: String, $results: JSON)
+@mcpTool(name: "automations_dry_run", description: "Simulate without effects. Supply event envelope or inputs and optional results by step id.") {
+  dryRunAutomationRule(document: $document, event: $event, inputs: $inputs, time: $time, results: $results) {
+    times decisions userErrors { path code message }
+  }
+}
+
+mutation AutomationsCancelRun($id: ID!)
+@mcpTool(name: "automations_cancel_run", description: "Cancel an active run. Effects already sent cannot be recalled.", confirm: "always") {
+  cancelAutomationRun(id: $id) {
+    run { id status error } userErrors { path code message }
+  }
+}
+
+mutation AutomationsResolveRun($id: ID!, $decision: AutomationResolution!, $result: JSON)
+@mcpTool(name: "automations_resolve_run", description: "After checking an uncertain write, ACCEPT with its result or explicitly RETRY. A retry may duplicate the write.", confirm: "always") {
+  resolveAutomationRun(id: $id, decision: $decision, result: $result) {
+    run { id status error } userErrors { path code message }
+  }
+}
+
+query AutomationsGetReminder($id: ID!)
+@mcpTool(name: "automations_get_reminder", description: "Read one reminder and its current occurrence token.") {
+  automationReminder(id: $id) {
+    id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition
+  }
+}
+
+query AutomationsAgenda($from: String!, $to: String!, $first: Int, $after: String)
+@mcpTool(name: "automations_agenda", description: "Agenda for local YYYY-MM-DD dates up to 366 days apart, including open overdue items.") {
+  automationAgenda(from: $from, to: $to, first: $first, after: $after) {
+    nodes { id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition } totalCount pageInfo { endCursor hasNextPage } userErrors { path code message }
+  }
+}
+
+mutation AutomationsCreateReminder($definition: JSON!, $key: String)
+@mcpTool(name: "automations_create_reminder", description: "Create a reminder with title, date YYYY-MM-DD, optional time HH:MM, zone, type at/event/deadline, repeat (cron day month weekday), link and sticky. Reuse key on replay.") {
+  createAutomationReminder(definition: $definition, key: $key) {
+    reminder { id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition } userErrors { path code message }
+  }
+}
+
+mutation AutomationsUpdateReminder($id: ID!, $occurrence: String!, $definition: JSON!, $newOccurrence: Boolean)
+@mcpTool(name: "automations_update_reminder", description: "Replace a reminder using the latest occurrence token. Only newOccurrence reopens completed work.") {
+  updateAutomationReminder(id: $id, occurrence: $occurrence, definition: $definition, newOccurrence: $newOccurrence) {
+    reminder { id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition } userErrors { path code message }
+  }
+}
+
+mutation AutomationsDoneReminder($id: ID!, $occurrence: String!)
+@mcpTool(name: "automations_done_reminder", description: "Complete the current occurrence only.") {
+  doneAutomationReminder(id: $id, occurrence: $occurrence) {
+    reminder { id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition } userErrors { path code message }
+  }
+}
+
+mutation AutomationsSnoozeReminder($id: ID!, $occurrence: String!, $until: String!)
+@mcpTool(name: "automations_snooze_reminder", description: "Snooze this occurrence until an ISO instant with offset.") {
+  snoozeAutomationReminder(id: $id, occurrence: $occurrence, until: $until) {
+    reminder { id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition } userErrors { path code message }
+  }
+}
+
+mutation AutomationsCancelReminder($id: ID!, $occurrence: String!)
+@mcpTool(name: "automations_cancel_reminder", description: "Cancel the entire reminder series.", confirm: "always") {
+  cancelAutomationReminder(id: $id, occurrence: $occurrence) {
+    reminder { id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition } userErrors { path code message }
+  }
+}
+
+mutation AutomationsUpsertReminder($key: String!, $sourceRevision: Int!, $definition: JSON!, $newOccurrence: Boolean)
+@mcpTool(name: "automations_upsert_reminder", description: "Maintain an owner reminder by stable key and increasing version.") {
+  upsertAutomationReminder(key: $key, sourceRevision: $sourceRevision, definition: $definition, newOccurrence: $newOccurrence) {
+    reminder { id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition } userErrors { path code message }
+  }
+}
+
+mutation AutomationsWithdrawReminder($key: String!, $sourceRevision: Int!)
+@mcpTool(name: "automations_withdraw_reminder", description: "Cancel an owner reminder by key and increasing version.", confirm: "always") {
+  withdrawAutomationReminder(key: $key, sourceRevision: $sourceRevision) {
+    reminder { id title status occurrence date dueAt nextAlert snoozedUntil link revision source sourceRevision key definition } userErrors { path code message }
   }
 }

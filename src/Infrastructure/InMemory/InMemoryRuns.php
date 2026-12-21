@@ -6,7 +6,6 @@ namespace App\Infrastructure\InMemory;
 
 use App\Application\ListRuns\ReadModel\ListedRuns;
 use App\Application\ListRuns\ReadModel\RunPage;
-use App\Domain\Duration;
 use App\Domain\Run;
 use App\Domain\Runs;
 use App\Domain\RunStatus;
@@ -45,12 +44,12 @@ final class InMemoryRuns implements Runs, ListedRuns
 
     public function due(DateTimeImmutable $now, int $limit): array
     {
-        $old = Duration::days(Run::MAX_DAYS)->before($now);
+
 
         return array_slice(
             $this->matching(static fn (Run $run): bool => $run->status === RunStatus::Running
                 || ($run->status === RunStatus::Waiting
-                    && (($run->resumeAt !== null && $run->resumeAt <= $now) || $run->startedAt <= $old))),
+                    && (($run->resumeAt !== null && $run->resumeAt <= $now) || $run->tooOld($now)))),
             0,
             max(1, $limit),
         );
