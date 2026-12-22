@@ -84,8 +84,10 @@ services:
     command: vendor/bin/turnout worker:run
     environment:
       <<: *environment
-      # A long-running worker exports each span as it ends (batches would wait for the next one).
-      OTEL_PHP_TRACES_PROCESSOR: simple
+      # Spans go out in batches: each SQL call is a span, and one HTTP request per span took most of
+      # the worker's CPU. A batch is sent by the first span that ends 5 seconds or more after its
+      # first one; the rounds every 2 seconds make spans, so none waits long.
+      OTEL_PHP_TRACES_PROCESSOR: batch
     healthcheck: { disable: true }
     depends_on:
       automations-migrate: { condition: service_completed_successfully }
