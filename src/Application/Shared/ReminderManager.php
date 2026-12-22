@@ -20,6 +20,9 @@ use Psr\Clock\ClockInterface;
 
 final readonly class ReminderManager
 {
+    /** The optional fields of a definition that change when it alerts. */
+    private const array TIMING = ['steps', 'repeat', 'sticky', 'until', 'closesItself'];
+
     public function __construct(
         private Reminders $store,
         private Scheduler $scheduler,
@@ -90,8 +93,8 @@ final readonly class ReminderManager
         }
         $timingChanged = $old === null || $new || $r->spec->date !== $spec->date || $r->spec->time !== $spec->time
             || $r->spec->zone->getName() !== $spec->zone->getName() || $r->spec->type !== $spec->type
-            || array_intersect_key($r->spec->raw, array_flip(['steps', 'repeat', 'sticky', 'until']))
-                !== array_intersect_key($spec->raw, array_flip(['steps', 'repeat', 'sticky', 'until']));
+            || array_intersect_key($r->spec->raw, array_flip(self::TIMING))
+                !== array_intersect_key($spec->raw, array_flip(self::TIMING));
         $r->spec = $spec;
         $r->sourceRevision = $version ?? $r->sourceRevision;
         if ($timingChanged) {

@@ -44,7 +44,8 @@ final readonly class ReminderSpec
             'repeat' => static fn (mixed $v): bool => is_string($v) && Calendar::from("0 12 $v") !== null,
             'until' => Calendar::date(...),
             'ageFrom' => static fn (mixed $v): bool => is_int($v) && $v > 0 && $v <= 9999,
-            'sticky' => is_bool(...), 'context' => is_string(...), 'key' => is_string(...),
+            'sticky' => is_bool(...), 'closesItself' => is_bool(...),
+            'context' => is_string(...), 'key' => is_string(...),
             'link' => Notification::link(...), 'channels' => Notification::channel(...),
             'urgency' => static fn (mixed $v): bool => is_string($v) && Urgency::tryFrom($v) !== null,
             'expiresIn' => static fn (mixed $v): bool => Duration::from($v) !== null,
@@ -101,6 +102,12 @@ final readonly class ReminderSpec
             isset($raw['repeat']) ? Calendar::from('0 12 ' . $raw['repeat']) : null,
             $raw['until'] ?? null
         );
+    }
+
+    /** Whether an occurrence closes when its day is over, and Done answers only the alert that is out. */
+    public function closesItself(): bool
+    {
+        return ($this->raw['closesItself'] ?? false) === true;
     }
 
     public function due(string $day): DateTimeImmutable
