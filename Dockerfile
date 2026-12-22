@@ -17,7 +17,7 @@ FROM base AS prod
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-progress
 COPY . .
-# var/traces made here, owned by www-data: an empty volume mounted on it (compose.yaml) starts
+# var/traces made here, owned by www-data: an empty volume mounted on it starts
 # with its owner, so the service can write the runs it keeps
 RUN composer dump-autoload --no-dev --classmap-authoritative \
  && mkdir -p var/traces \

@@ -4,4 +4,3 @@ var/
 /.env.local
 /.env.*.local
 .phpactor.json
-/.env.docker

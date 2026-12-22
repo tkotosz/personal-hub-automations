@@ -1,7 +1,6 @@
 .git
 .env.local
 .env.*.local
-.env.docker
 vendor
 var
 tests/e2e

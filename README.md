@@ -242,10 +242,10 @@ overdue work, pending retries, schedule warnings and runs by status, including
 
 - **The catalog:** personal-hub's `bin/compose-schema` writes `var/catalog/` (the running
   services, the events they publish, their admin tool files; personal-hub
-  `contract/mcp-tools.md`, "The catalog for automations"), mounted read-only at `/catalog`
-  (`PLATFORM_DIR`, `/opt/personal-hub` on the server). It is read again whenever a file changed.
+  `contract/mcp-tools.md`, "The catalog for automations"), mounted read-only
+  (`AUTOMATIONS_CATALOG`). It is read again whenever a file changed.
 - **Calls:** a step's operation goes to the owning service's admin subgraph on the platform
-  network as the owner (`OWNER_TOKEN`, from `bin/add-service automations … --acts-for-owner`), as
+  network as the owner (`OWNER_TOKEN`), as
   gateway-admin sends it. An operation that reads fields another service adds through federation
   fails as a step.
 - **Events:** its queue is bound to every event type (`*.*.*`); the worker takes each event
@@ -259,25 +259,44 @@ overdue work, pending retries, schedule warnings and runs by status, including
   reminder's alert is settled: see "Reminders" below.
   Other services can still request immediate notifications directly.
 
-## Running it
-
-personal-hub runs beside it (`../personal-hub`, `make up` there):
+## Working on it
 
 ```sh
-make up        # .env.docker with its database, broker user and the owner's token, build, start, compose the schemas
-make test      # Behat and PHPUnit against a PostgreSQL of its own (no platform needed)
+make test      # Behat and PHPUnit, with a PostgreSQL of their own
 make lint      # PHPStan (level max, the layers) and PHPCS
-make down
+make dev-down  # stop their PostgreSQL
 ```
 
-In personal-hub, `make contract-verify` checks it with the other services.
+They need only Docker. To run a checkout on a local personal-hub: `make dev service=automations` there; its
+`make contract-verify` checks the service with the others.
+
+## The image
+
+`tkotosz/personal-hub-automations:X.Y.Z`, published by the release `vX.Y.Z`. HTTP on port 8080: `/graphql/admin`, `/mcp-tools/admin.graphql`, `/health`, `/metrics`.
+
+| Setting | What it is |
+|---|---|
+| `DATABASE_URL` | PostgreSQL, `postgresql://user:password@host:5432/database` |
+| `MESSAGE_BROKER_URL` | RabbitMQ with the events exchange, `amqp://user:password@host:5672/%2f` |
+| `OWNER_TOKEN` | The owner's identity: the rules' calls go out as the owner's |
+| `AUTOMATIONS_CATALOG` | The folder with the hub's catalog, mounted read-only |
+| `AUTOMATIONS_TIME_ZONE` | Whose time the schedules follow |
+| `AUTOMATIONS_RUN_DAYS` | After how many days an unfinished run expires (7) |
+| `OTEL_*` | OpenTelemetry's own settings; off without `OTEL_PHP_AUTOLOAD_ENABLED=true` |
+
+| Command | When |
+|---|---|
+| (the image's own) | The HTTP server |
+| `vendor/bin/turnout db:migrate` | Once before each new version starts |
+| `vendor/bin/turnout worker:run` | Always running: takes the events, runs the steps, starts the scheduled rules, sends the events |
+
+It writes to `/tmp` and to `/app/var/traces` ("Failed runs"), the volume `automations-traces` on the hub.
 
 ## Failed runs
 
 Turnout's runs, not a rule's: a run where a step threw (a request, a command, a use case run from
 a resolver, the event handler or the worker) is kept as a file in `var/traces/`, on the volume
-`automations-traces` (`compose.yaml`; it lasts across deploys, in `/opt/services/automations` on
-the server too). Only the failed runs, without values (requests and data may be personal): what
+`automations-traces` (it lasts across versions). Only the failed runs, without values (requests and data may be personal): what
 ran, on which rail, how long, and what threw where. At most 200 a pipeline, the oldest removed
 first. The tests keep none.
 
@@ -286,17 +305,15 @@ the monitoring (`turnout.run_id`): every run and each of its stages is a span
 (`tkotosz/turnout-opentelemetry`), nested in the request's or the event's span. The run's file is
 `var/traces/<pipeline>/<runId>.json`, its pipeline's document in `var/traces/_pipelines/`.
 
-To replay one, copy the pipeline's folder and `_pipelines/` from the server (personal-hub's
-`bin/run-fetch <service> <run id>` copies them into its `var/runs/<service>/`), then, here, on
-the host:
+To replay one, copy the pipeline's folder and `_pipelines/` from where it runs (personal-hub's
+`bin/run-fetch automations <run id>` does, and prints the folder), then, here, on the host:
 
 ```sh
-vendor/bin/turnout view --traces ../personal-hub/var/runs/automations   # on boards, in the browser
-vendor/bin/turnout run <run id> --traces ../personal-hub/var/runs/automations   # as text
+vendor/bin/turnout view --traces <that folder>   # on boards, in the browser
+vendor/bin/turnout run <run id> --traces <that folder>   # as text
 ```
 
-Locally (`make up`) the runs stay in the local volume: `docker compose --env-file .env.docker exec
-automations vendor/bin/turnout runs --failed`.
+In a running container: `vendor/bin/turnout runs --failed`.
 
 ## Layout and tests
 
