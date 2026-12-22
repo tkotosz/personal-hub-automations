@@ -29,7 +29,11 @@ interface Announcements
     /** @throws RuntimeException it could not be recorded */
     public function withdraw(Withdrawal $withdrawal): void;
 
-    /** @throws RuntimeException it could not be recorded */
+    /**
+     * A run ended; not told of one that stopped with nothing done (Run::didNothing()).
+     *
+     * @throws RuntimeException it could not be recorded
+     */
     public function finished(Run $run): void;
     public function changed(string $id, int $revision, ?string $ruleId): void;
 }

@@ -12,6 +12,8 @@ Feature: Run a rule's steps
       accepts its code (acceptErrors).
     - A write with an unknown outcome waits for review. Only an explicit retry can repeat it.
     - check stops the run quietly when a condition does not hold.
+    - The end of a run is announced to the other services, so another rule can start on it. The
+      end of a run that stopped with nothing done (only checks and skipped steps) is not.
     - A step with if is skipped when its conditions do not all hold; the run goes on.
     - wait waits for the first matching event of the ones listed (its result), at most its timeout:
       then the run fails.
@@ -74,6 +76,26 @@ Feature: Run a rule's steps
     Then the run is stopped
     And "wornways_render" was not called
     And the owner is not notified
+    And the end of the run was announced
+
+  Scenario: A run that stops with nothing done is not announced
+    Given the owner has the rule "Only rides":
+      """
+      trigger: { event: activities.activity.imported }
+      steps:
+        - if: [{ value: "{{ trigger.data.sport }}", equals: swimming }]
+          call: activities_get
+          inputs: { id: "{{ trigger.data.id }}" }
+        - check: [{ value: "{{ trigger.data.sport }}", equals: cycling }]
+        - call: wornways_render
+          inputs: { preset: highlight }
+      """
+    When the event "activities.activity.imported" arrives with:
+      """
+      { id: a1, sport: running }
+      """
+    Then the run is stopped
+    And the end of the run was not announced
 
   Scenario: A check of time: within the last hours
     Given it is "2026-12-15T08:00:00Z"

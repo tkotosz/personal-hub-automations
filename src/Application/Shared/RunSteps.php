@@ -43,8 +43,9 @@ use function Safe\json_encode;
  * the run fails, and so is one refused only with userErrors the step retries (`retryErrors`); any
  * other userError fails it at once (unless the step accepts its code). A run that
  * fails or times out notifies the owner when its rule says so (on by default); every end is
- * announced (`automations.run.finished`). A run that passes its rule's first check counts toward
- * the rule's limit then (RuleLimit): a rule past it pauses itself, and the run is cancelled.
+ * announced (`automations.run.finished`), except of a run that stopped with nothing done: an event
+ * can start many rules that are not about it. A run that passes its rule's first check counts
+ * toward the rule's limit then (RuleLimit): a rule past it pauses itself, and the run is cancelled.
  */
 final readonly class RunSteps
 {
@@ -573,7 +574,9 @@ final readonly class RunSteps
         }
         $run->finish($status, $now, $error);
         $this->runs->save($run);
-        $this->announcements->finished($run);
+        if (!$run->didNothing()) {
+            $this->announcements->finished($run);
+        }
         if (in_array($status, [RunStatus::Failed, RunStatus::TimedOut], true) && $run->reportFailure) {
             $this->announcements->notify(new Notification(
                 $run->id,
