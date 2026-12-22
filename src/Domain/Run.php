@@ -155,6 +155,24 @@ final class Run
         $this->steps[] = $record;
     }
 
+    /**
+     * Whether it stopped with nothing done: only checks looked at and steps skipped, so what
+     * started it was not for its rule.
+     */
+    public function didNothing(): bool
+    {
+        if ($this->status !== RunStatus::Stopped) {
+            return false;
+        }
+        foreach ($this->steps as $record) {
+            if ($record->status !== StepStatus::Skipped && !in_array($record->kind, ['check', 'stop'], true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /** The step at hand is over: the next one is due now. */
     public function moveOn(): void
     {

@@ -250,7 +250,8 @@ overdue work, pending retries, schedule warnings and runs by status, including
   fails as a step.
 - **Events:** its queue is bound to every event type (`*.*.*`); the worker takes each event
   (rules started, waits ended), then takes the runs with something to do as far as they go, then
-  sends the outbox. `automations.run.finished` carries `id`, `ruleId` and `status`.
+  sends the outbox. `automations.run.finished` carries `id`, `ruleId` and `status`; a run that
+  stopped with nothing done (only checks looked at, steps skipped) ends without one.
   `automations.reminder.changed` carries `id`, `revision` and optional `ruleId`.
   `automations.notification.requested` carries the notification and a stable
   `dedupeKey`. A successful step means requested. Notifier handles delivery,

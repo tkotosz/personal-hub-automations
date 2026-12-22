@@ -319,6 +319,19 @@ final class AutomationsContext implements Context
         Assert::same($this->lastRun()->error, $error);
     }
 
+    #[Then('the end of the run was announced')]
+    public function theEndWasAnnounced(): void
+    {
+        $run = $this->lastRun();
+        Assert::same($this->announcements->finished, ["$run->id {$run->status->value}"]);
+    }
+
+    #[Then('the end of the run was not announced')]
+    public function theEndWasNotAnnounced(): void
+    {
+        Assert::same($this->announcements->finished, []);
+    }
+
     #[Then('the step :step is :status')]
     public function theStepIs(string $step, string $status): void
     {
