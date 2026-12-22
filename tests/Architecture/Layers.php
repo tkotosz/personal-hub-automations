@@ -9,6 +9,7 @@ use App\Application\ListRules\ReadModel\RulePage;
 use App\Application\ListRuns\ReadModel\ListedRuns;
 use App\Application\ListRuns\ReadModel\RunPage;
 use BackedEnum;
+use Closure;
 use DateInterval;
 use DateMalformedStringException;
 use DateTimeImmutable;
@@ -51,6 +52,8 @@ final class Layers
                 Selector::classname(DateTimeImmutable::class),
                 Selector::classname(DateInterval::class),
                 Selector::classname(DateTimeZone::class),
+                // the work done inside a chain (Chain)
+                Selector::classname(Closure::class),
                 Selector::classname(DateMalformedStringException::class),
                 // a value that can't be made (InvalidRule) is a domain error, as the pipeline knows them
                 Selector::classname(DomainError::class),
@@ -104,6 +107,10 @@ final class Layers
                 Selector::classname(PDOException::class),
                 Selector::inNamespace('Tkotosz\CloudEventsOutbox'),
                 Selector::inNamespace('PersonalHub\Sdk\Correlation'),
+                // the trace a run goes on in, and hands on to the services it calls
+                Selector::inNamespace('OpenTelemetry\API\Trace'),
+                Selector::inNamespace('OpenTelemetry\Context'),
+                Selector::classname(Closure::class),
                 Selector::inNamespace('Safe'),
                 Selector::classname(RuntimeException::class),
                 Selector::classname(InvalidArgumentException::class),

@@ -24,7 +24,7 @@ final readonly class PostgresRuns implements Runs, ListedRuns
 {
     private const string TIME = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
     private const string COLUMNS = 'id, rule_id, rule_name, start_key, trigger, status, steps, next_step, '
-        . 'waiting_for, error, snapshot, cursor_id, dispatch, unsafe, lifetime, '
+        . 'waiting_for, error, snapshot, cursor_id, dispatch, unsafe, lifetime, trace, '
         . "to_char(resume_at AT TIME ZONE 'UTC', " . self::TIME . ') AS resume_at, '
         . "to_char(started_at AT TIME ZONE 'UTC', " . self::TIME . ') AS started_at, '
         . "to_char(finished_at AT TIME ZONE 'UTC', " . self::TIME . ') AS finished_at, '
@@ -41,11 +41,11 @@ final readonly class PostgresRuns implements Runs, ListedRuns
             $insert = $this->pdo->prepare(
                 'INSERT INTO runs (id, rule_id, rule_name, start_key, trigger, status, steps, next_step, waiting_for,'
                 . ' wait_types, resume_at, started_at, finished_at, error, counted_at,'
-                . ' snapshot, cursor_id,dispatch,unsafe,lifetime)'
+                . ' snapshot, cursor_id,dispatch,unsafe,lifetime,trace)'
                 . ' VALUES (:id, :rule, :name,'
                 . ' :key, CAST(:trigger AS json), :status, CAST(:steps AS json), :next, CAST(:waiting AS json),'
                 . ' CAST(:types AS text[]), :resume, :started, :finished, :error,'
-                . ' :counted,:snapshot,:cursor,:dispatch,:unsafe,:lifetime)'
+                . ' :counted,:snapshot,:cursor,:dispatch,:unsafe,:lifetime,:trace)'
                 . ' ON CONFLICT (rule_id, start_key) WHERE start_key IS NOT NULL DO NOTHING',
             );
             $insert->execute([
@@ -56,6 +56,7 @@ final readonly class PostgresRuns implements Runs, ListedRuns
                 'key' => $run->startKey,
                 'trigger' => json_encode((object) $run->trigger),
                 'started' => RunRecords::time($run->startedAt),
+                'trace' => $run->trace,
             ]);
 
             return $insert->rowCount() > 0;

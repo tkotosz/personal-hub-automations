@@ -9,6 +9,7 @@ use App\Domain\Services;
 use App\Domain\Tool;
 use App\Infrastructure\Catalog\FileCatalog;
 use JsonException;
+use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
 use RuntimeException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -33,10 +34,14 @@ final readonly class HttpServices implements Services
     {
         $address = $this->catalog->address($tool->service)
             ?? throw new RuntimeException("$tool->service is not running (it is not in the catalog)");
+        // the call goes on in the run's trace, so what the service then announces is in its chain
+        $trace = [];
+        TraceContextPropagator::getInstance()->inject($trace);
+        /** @var array<string, string> $trace the propagator writes header names and values */
         try {
             $response = $this->http->request('POST', $address, [
                 'max_redirects' => 0, 'max_duration' => 40,
-                'headers' => [...($key === null ? [] : ['Idempotency-Key' => $key]),
+                'headers' => [...$trace, ...($key === null ? [] : ['Idempotency-Key' => $key]),
                     'authorization' => "Bearer $this->ownerToken", 'x-hub-client' => 'automations',
                     'accept' => 'application/json'],
                 'json' => [

@@ -9,7 +9,9 @@ use App\Application\Shared\ReminderManager;
 use App\Application\Shared\StartRun;
 use App\Application\StartScheduled\Data\ScheduleRound;
 use App\Application\StartScheduled\Data\Started;
+use App\Domain\Chain;
 use App\Domain\Rules;
+use App\Domain\Run;
 use App\Domain\Scheduler;
 use Psr\Clock\ClockInterface;
 
@@ -22,6 +24,7 @@ final readonly class StartDue
         private StartRun $start,
         private OwnerTimeZone $zone,
         private ClockInterface $clock,
+        private Chain $chain,
     ) {
     }
 
@@ -46,7 +49,14 @@ final readonly class StartDue
             [$slots, $next, $warning] = $timing->due($first, $now, $this->zone->zone);
             foreach ($slots as $slot) {
                 $values = ['kind' => 'schedule', 'time' => $now->format(DATE_ATOM), 'slot' => $slot->format(DATE_ATOM)];
-                if ($this->start->start($rule, 'schedule:' . $slot->getTimestamp(), $values, $now) !== null) {
+                // each in a trace of its own: rules due in the same minute have nothing to do with each other
+                $run = $this->chain->within(null, fn (): ?Run => $this->start->start(
+                    $rule,
+                    'schedule:' . $slot->getTimestamp(),
+                    $values,
+                    $now,
+                ));
+                if ($run !== null) {
                     ++$count;
                 }
                 if ($this->rules->get($id)?->enabled !== true) {
