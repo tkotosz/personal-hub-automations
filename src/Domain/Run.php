@@ -55,6 +55,8 @@ final class Run
         public ?string $dispatch = null,
         public bool $unsafe = false,
         public int $lifetime = self::MAX_DAYS,
+        /** the trace of what started it (Chain), which its steps go on in */
+        public readonly ?string $trace = null,
     ) {
     }
 
@@ -63,9 +65,16 @@ final class Run
      *
      * @param non-empty-string $id
      * @param array<string, mixed> $trigger
+     * @param ?string $trace the trace of what started it (Chain::current())
      */
-    public static function start(string $id, Rule $rule, ?string $startKey, array $trigger, DateTimeImmutable $at): self
-    {
+    public static function start(
+        string $id,
+        Rule $rule,
+        ?string $startKey,
+        array $trigger,
+        DateTimeImmutable $at,
+        ?string $trace = null,
+    ): self {
         return new self(
             $id,
             $rule->id,
@@ -84,6 +93,7 @@ final class Run
             $rule->document,
             $rule->revision,
             $rule->notifyOnFailure,
+            trace: $trace,
         );
     }
 

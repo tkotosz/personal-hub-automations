@@ -99,7 +99,8 @@ final class RulesAndRunsTest extends TestCase
         [, $runs] = $adapters();
         $rule = self::rule('Rule', ['event' => 'activities.activity.imported']);
         $at = new DateTimeImmutable('2026-12-15T08:00:00.000Z');
-        $run = Run::start(Uuid7::at($at), $rule, 'event:e1', ['kind' => 'event', 'data' => ['id' => 'a1']], $at);
+        $trigger = ['kind' => 'event', 'data' => ['id' => 'a1']];
+        $run = Run::start(Uuid7::at($at), $rule, 'event:e1', $trigger, $at, 'trace-1');
 
         self::assertTrue($runs->start($run));
         self::assertFalse($runs->start(Run::start(Uuid7::at($at), $rule, 'event:e1', [], $at)), 'the same key');
@@ -128,6 +129,7 @@ final class RulesAndRunsTest extends TestCase
         self::assertNotNull($kept);
         self::assertSame(RunStatus::Waiting, $kept->status);
         self::assertSame(1, $kept->next);
+        self::assertSame('trace-1', $kept->trace);
         self::assertSame(['kind' => 'event', 'data' => ['id' => 'a1']], $kept->trigger);
         self::assertEquals([new WaitFor('wornways.video.rendered', ['data.jobId' => 'r1'])], $kept->waitingFor);
         self::assertSame('2026-12-15T10:00:00', $kept->resumeAt?->format('Y-m-d\TH:i:s'));

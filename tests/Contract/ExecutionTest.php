@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Contract;
 
+use App\Application\AdvanceRuns\AdvanceRuns;
+use App\Application\AdvanceRuns\Data\AdvanceRound;
 use App\Application\ControlRun\ControlRun;
 use App\Application\ControlRun\Data\Decision;
 use App\Application\RunRule\Data\HandRun;
@@ -19,6 +21,7 @@ use App\Application\TakeEvent\Data\EventArrived;
 use App\Application\TakeEvent\TakeEvent;
 use App\Domain\Announcements;
 use App\Domain\CallAnswer;
+use App\Domain\Chain;
 use App\Domain\Reminder;
 use App\Domain\Rule;
 use App\Domain\Rules;
@@ -32,9 +35,13 @@ use App\Infrastructure\Events\OutboxAnnouncements;
 use App\Infrastructure\Postgres\Connection;
 use App\Infrastructure\Postgres\PostgresRules;
 use App\Infrastructure\Postgres\PostgresRuns;
+use App\Infrastructure\Telemetry\TracedChain;
+use App\Presentation\Events\HandleEvent;
 use App\Tests\Doubles\SettableClock;
 use App\Tests\Doubles\StandInCatalog;
 use App\Tests\TestContainer;
+use CloudEvents\V1\CloudEvent;
+use OpenTelemetry\SDK\Trace\TracerProvider;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -42,6 +49,8 @@ use RuntimeException;
 use Tkotosz\Container\Container;
 use Turnout\Database\Migrations;
 use Turnout\Pipelines;
+
+use function Safe\preg_match;
 
 final class ExecutionTest extends TestCase
 {
@@ -73,7 +82,7 @@ final class ExecutionTest extends TestCase
         }
     }
 
-    private function worker(PDO $db, ?Services $client = null): Container
+    private function worker(PDO $db, ?Services $client = null, bool $tracing = false): Container
     {
         return TestContainer::create([
             PDO::class => $db,
@@ -81,6 +90,8 @@ final class ExecutionTest extends TestCase
             Rules::class => new PostgresRules($db),
             Announcements::class => OutboxAnnouncements::class,
             ...($client === null ? [] : [Services::class => $client]),
+            // the tests run without OpenTelemetry: a tracer of its own where the traces are looked at
+            ...($tracing ? [Chain::class => new TracedChain(new TracerProvider()->getTracer('test'))] : []),
         ]);
     }
 
@@ -275,6 +286,72 @@ final class ExecutionTest extends TestCase
         }
         self::assertSame(RunStatus::Failed, $worker->get(Runs::class)->get($run->id)?->status);
         self::assertSame(1, $this->notifications());
+    }
+
+    public function testWhatARunAnnouncesIsInTheTraceOfTheEventThatStartedIt(): void
+    {
+        $worker = $this->worker($this->db, tracing: true);
+        $worker->get(StandInCatalog::class)->events = ['example.item.ready'];
+        $p = $worker->get(Pipelines::class);
+        $rule = $p->run(SaveRule::class, new RuleInput(null, 'Tell', [
+            'trigger' => ['event' => 'example.item.ready'],
+            'steps' => [['notify' => ['title' => 'Ready']], ['delay' => '1m']],
+        ], true));
+        self::assertInstanceOf(Rule::class, $rule);
+        $traces = ['0af7651916cd43dd8448eb211c80319c', '1bf7651916cd43dd8448eb211c80319c'];
+        foreach ($traces as $trace) {
+            $worker->get(HandleEvent::class)(new CloudEvent(
+                "event-$trace",
+                'example',
+                'example.item.ready',
+                ['id' => $trace],
+                extensions: ['traceparent' => "00-$trace-b7ad6b7169203331-01"],
+            ));
+        }
+
+        // one round takes both runs up, a later one ends them
+        $p->run(AdvanceRuns::class, new AdvanceRound(20));
+        $worker->get(SettableClock::class)->later('PT2M');
+        $p->run(AdvanceRuns::class, new AdvanceRound(20));
+
+        self::assertSame($traces, $this->tracesOf('automations.notification.requested'));
+        self::assertSame($traces, $this->tracesOf('automations.run.finished'));
+    }
+
+    public function testScheduledRunsOfOneMinuteHaveATraceEach(): void
+    {
+        $worker = $this->worker($this->db, tracing: true);
+        $p = $worker->get(Pipelines::class);
+        foreach (['One', 'Two'] as $name) {
+            $p->run(SaveRule::class, new RuleInput(null, $name, [
+                'trigger' => ['schedule' => ['every' => '1h']], 'steps' => [['notify' => ['title' => $name]]],
+            ], true));
+        }
+        $worker->get(SettableClock::class)->later('PT1H');
+
+        self::assertEquals(new Started(2), $p->run(StartScheduled::class, new ScheduleRound()));
+        $p->run(AdvanceRuns::class, new AdvanceRound(20));
+
+        $asked = $this->tracesOf('automations.notification.requested');
+        self::assertCount(2, array_unique($asked));
+        self::assertSame($asked, $this->tracesOf('automations.run.finished'));
+    }
+
+    /** @return list<string> the trace ids of the events of the type in the outbox, in order */
+    private function tracesOf(string $type): array
+    {
+        $events = $this->db->prepare('SELECT event FROM outbox WHERE type = ?');
+        $events->execute([$type]);
+        $traces = [];
+        foreach ($events->fetchAll(PDO::FETCH_COLUMN) as $event) {
+            self::assertIsString($event);
+            preg_match('/"traceparent":\s*"00-([0-9a-f]{32})-/', $event, $match);
+            self::assertArrayHasKey(1, $match, "No trace: $event");
+            $traces[] = $match[1];
+        }
+        sort($traces);
+
+        return $traces;
     }
 
     private function notifications(): int

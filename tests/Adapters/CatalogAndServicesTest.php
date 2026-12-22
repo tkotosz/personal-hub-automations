@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Adapters;
 
+use App\Domain\CallAnswer;
 use App\Domain\Tool;
 use App\Domain\ToolInput;
 use App\Infrastructure\Catalog\FileCatalog;
 use App\Infrastructure\Http\HttpServices;
+use App\Infrastructure\Telemetry\TracedChain;
+use OpenTelemetry\SDK\Trace\TracerProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -112,6 +115,31 @@ final class CatalogAndServicesTest extends TestCase
         }
 
         return $value;
+    }
+
+    public function testACallGoesOnInTheTraceOfItsRun(): void
+    {
+        $catalog = new FileCatalog(__DIR__ . '/fixtures/catalog');
+        $tool = $catalog->tool('wornways_render_status') ?? throw new RuntimeException('no tool');
+        $sent = '';
+        $http = new MockHttpClient(static function (
+            string $method,
+            string $url,
+            array $options,
+        ) use (&$sent): MockResponse {
+            $sent = self::at($options, 'normalized_headers', 'traceparent', '0') ?? '';
+
+            return new MockResponse('{"data":{"renderStatus":null}}');
+        });
+        $services = new HttpServices($http, $catalog, 'owner.secret');
+
+        new TracedChain(new TracerProvider()->getTracer('test'))->within(
+            '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01',
+            static fn (): CallAnswer => $services->call($tool, ['id' => 'v1']),
+        );
+
+        self::assertIsString($sent);
+        self::assertStringStartsWith('traceparent: 00-0af7651916cd43dd8448eb211c80319c-', $sent);
     }
 
     public function testGraphQLErrorsAndServicesDownThrow(): void

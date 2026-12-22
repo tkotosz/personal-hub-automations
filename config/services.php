@@ -8,6 +8,7 @@ use App\Application\Shared\Lifetime;
 use App\Application\Shared\OwnerTimeZone;
 use App\Domain\Announcements;
 use App\Domain\Catalog;
+use App\Domain\Chain;
 use App\Domain\Ids;
 use App\Domain\Reminders;
 use App\Domain\Rules;
@@ -23,6 +24,7 @@ use App\Infrastructure\Postgres\PostgresRules;
 use App\Infrastructure\Postgres\PostgresRuns;
 use App\Infrastructure\Postgres\SqlReminders;
 use App\Infrastructure\Postgres\SqlScheduler;
+use App\Infrastructure\Telemetry\TracedChain;
 use App\Infrastructure\Uuid7Ids;
 use App\Presentation\Cli\Cli;
 use App\Presentation\Http\Api;
@@ -104,6 +106,9 @@ return [
         $c->get(FileCatalog::class),
         $required($c, 'OWNER_TOKEN'),
     ),
+
+    // a run goes on in the trace of what started it, whichever round of the worker takes it up
+    Chain::class => static fn (): Chain => new TracedChain(Globals::tracerProvider()->getTracer('automations')),
 
     // notifications for the owner and runs finished, recorded in the outbox
     Announcements::class => OutboxAnnouncements::class,

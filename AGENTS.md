@@ -13,6 +13,10 @@ image has the PHP extensions the service needs (amqp, pdo_pgsql, opentelemetry).
   outbox, logger, catalog, the HTTP calls, the runs kept, the spans). Notifications and runs
   finished are recorded through `EventRecorder` (`OutboxAnnouncements`), in the transaction open
   on the connection, if any.
+- A rule's run belongs to the chain of what started it: it keeps that trace (`runs.trace`), and each
+  later step goes on in it (`Chain`, `AdvanceDue`), so what the run announces, and what the services
+  it calls announce, shares the trace of the event it started on. A scheduled run has a trace of its
+  own. The hub's journal finds chains by trace id.
 - Turnout's runs (not a rule's runs): the runs where a step threw are kept in `var/traces/`
   (`Traces`: no values, 200 a pipeline), a named volume in production (README "Failed runs");
   every run and stage is a span (`Spans`, the container's `Observer`), nested in the request's or

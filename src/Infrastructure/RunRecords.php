@@ -91,6 +91,7 @@ final readonly class RunRecords
             is_string($row['dispatch']) ? $row['dispatch'] : null,
             $row['unsafe'] === true,
             is_int($row['lifetime']) ? $row['lifetime'] : Run::MAX_DAYS,
+            is_string($row['trace'] ?? null) ? $row['trace'] : null,
         );
     }
 
