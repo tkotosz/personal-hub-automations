@@ -3,6 +3,9 @@
 FROM dunglas/frankenphp:1.14.1-php8.5-alpine AS base
 RUN install-php-extensions pdo_pgsql apcu opcache sockets pcntl intl zip opentelemetry amqp
 COPY --from=composer:2.11.3 /usr/bin/composer /usr/bin/composer
+# Errors go to the log, never into an answer: PHP's default prints them, and an answer with an error
+# printed in it is a 200, so /health would say all is well with the database down
+RUN printf 'display_errors=0\nlog_errors=1\n' > "$PHP_INI_DIR/conf.d/errors.ini"
 ENV APP_ENV=prod SERVER_NAME=":8080" COMPOSER_ALLOW_SUPERUSER=1
 WORKDIR /app
 
