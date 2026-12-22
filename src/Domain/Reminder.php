@@ -26,6 +26,7 @@ final class Reminder
         public bool $repeat = false,
         public array $completed = [],
         public bool $alerted = false,
+        public bool $closing = false,
     ) {
     }
 
@@ -51,7 +52,7 @@ final class Reminder
          * @var array{
          *    id:string,source:string,key:string,spec:ReminderSpec,day:string,revision:int,
          *    sourceRevision:int,status:string,next:?int,snooze:?int,repeat:bool,completed:list<string>,
-         *    alerted?:bool
+         *    alerted?:bool,closing?:bool
          * } $row
          */
         return new self(...$row);
@@ -62,7 +63,24 @@ final class Reminder
         return $this->day . '@' . $this->revision;
     }
 
+    /**
+     * The owner is done with this occurrence. A reminder that closes itself is only done with the alert
+     * that is out or snoozed: while later ones are to come, the occurrence stays open for them.
+     */
     public function done(DateTimeImmutable $now): void
+    {
+        if ($this->spec->closesItself() && ($this->alerted || $this->snooze !== null)) {
+            $warnings = $this->spec->warnings($this->day);
+            if ($warnings[array_key_last($warnings)] > $now) {
+                $this->snooze = null;
+                $this->plan($now, true, repeats: false);
+                return;
+            }
+        }
+        $this->finish($now);
+    }
+
+    private function finish(DateTimeImmutable $now): void
     {
         $this->completed[] = $this->day;
         $next = $this->spec->following($this->day);
@@ -76,10 +94,11 @@ final class Reminder
         }
     }
 
-    public function plan(DateTimeImmutable $now, bool $fired): void
+    public function plan(DateTimeImmutable $now, bool $fired, bool $repeats = true): void
     {
         $this->next = null;
         $this->repeat = false;
+        $this->closing = false;
         if ($this->status !== 'OPEN') {
             return;
         }
@@ -98,6 +117,12 @@ final class Reminder
         if (!$fired && $this->next === null) {
             $this->next = $warnings[array_key_last($warnings)]->getTimestamp();
         }
+        if ($spec->closesItself() && $this->next === null) {
+            // Not before the day of a snoozed alert is over, so the alert can still be answered.
+            $today = $now->setTimezone($spec->zone)->format('Y-m-d');
+            $this->next = $this->endOf(max($today, $this->day))->getTimestamp();
+            $this->closing = true;
+        }
         if ($spec->type === 'deadline' && $this->next === null) {
             $today = $now->setTimezone($spec->zone)->format('Y-m-d');
             $daily = Calendar::wall($today . ' 09:00', $spec->zone);
@@ -110,28 +135,44 @@ final class Reminder
         $following = $spec->following($this->day);
         if ($following !== null) {
             $start = $spec->warnings($following)[0]->getTimestamp();
-            $this->next = min($this->next ?? PHP_INT_MAX, $start);
+            if ($start < ($this->next ?? PHP_INT_MAX)) {
+                $this->next = $start;
+                $this->closing = false;
+            }
         }
         $repeat = $now->getTimestamp() + 3600;
         if (
-            $fired && ($spec->raw['sticky'] ?? false) === true && $repeat < ($this->next ?? PHP_INT_MAX)
+            $fired && $repeats && ($spec->raw['sticky'] ?? false) === true
+            && $repeat < ($this->next ?? PHP_INT_MAX)
             && ($spec->type !== 'event' || $repeat < $this->eventEnd())
         ) {
             $this->next = $repeat;
             $this->repeat = true;
+            $this->closing = false;
         }
     }
 
     private function eventEnd(): int
     {
-        return ($this->spec->time === null ? Calendar::wall($this->day . ' 23:59:59', $this->spec->zone)
-            : $this->spec->due($this->day))->getTimestamp();
+        return ($this->spec->time === null ? $this->endOf($this->day) : $this->spec->due($this->day))
+            ->getTimestamp();
+    }
+
+    private function endOf(string $day): DateTimeImmutable
+    {
+        return Calendar::wall($day . ' 23:59:59', $this->spec->zone);
     }
 
     public function fire(DateTimeImmutable $now): ?Notification
     {
         $slot = $this->next;
         if ($slot === null || $slot > $now->getTimestamp() || $this->status !== 'OPEN') {
+            return null;
+        }
+        if ($this->closing) {
+            $this->finish($now);
+            $this->alerted = false;
+            ++$this->revision;
             return null;
         }
         $spec = $this->spec;
@@ -236,7 +277,7 @@ final class Reminder
             'dueAt' => $this->spec->due($day)->format('Y-m-d\TH:i:s.v\Z'),
             'status' => in_array($day, $this->completed, true) ? 'DONE' : $this->status,
             'link' => $this->spec->raw['link'] ?? null, 'definition' => $this->spec->raw,
-            'nextAlert' => $this->next === null || $this->day !== $day
+            'nextAlert' => $this->next === null || $this->closing || $this->day !== $day
                 ? null : gmdate('Y-m-d\TH:i:s.v\Z', $this->next),
             'snoozedUntil' => $this->snooze === null || $day !== $this->day
                 ? null : gmdate('Y-m-d\TH:i:s.v\Z', $this->snooze),

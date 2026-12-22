@@ -246,3 +246,124 @@ Feature: One reminder per obligation
     And 10 days pass
     And inventory withdraws the warranty
     Then the alert is withdrawn as "Cancelled: Warranty"
+
+  Scenario: Done on a birthday's early alert keeps the alert on the day
+    Given it is "2027-03-10T07:00:00Z"
+    And the reminder is:
+      """
+      title: Birthday
+      type: event
+      date: "2027-03-15"
+      repeat: "15 3 *"
+      closesItself: true
+      """
+    When 49 hours pass
+    And I press Done on the last reminder
+    Then the reminder is still open
+    And the alert is withdrawn as "Done: Birthday"
+    And its next alert is "2027-03-15T07:00:00.000Z"
+    When 71 hours pass
+    Then it has alerted 2 times
+    When I press Done on the last reminder
+    Then its next alert is "2028-03-12T08:00:00.000Z"
+
+  Scenario: A birthday nobody answers closes when its day is over and says nothing
+    Given it is "2027-03-15T06:00:00Z"
+    And the reminder is:
+      """
+      title: Birthday
+      type: event
+      date: "2027-03-15"
+      repeat: "15 3 *"
+      closesItself: true
+      """
+    When 1 hours pass
+    Then the owner is notified "Birthday": "2027-03-15"
+    And it has no alert planned
+    When 14 hours pass
+    Then it now waits for "2027-03-15"
+    When 2 hours pass
+    Then it has alerted 1 times
+    And nothing is withdrawn
+    And it now waits for "2028-03-15"
+    And its next alert is "2028-03-12T08:00:00.000Z"
+
+  Scenario: A coupon that closes itself ends after its last day, without overdue alerts
+    Given it is "2027-03-10T07:00:00Z"
+    And the reminder is:
+      """
+      title: Coupon
+      type: deadline
+      date: "2027-03-12"
+      steps: [{ days: 2, at: "09:00" }, { days: 0, at: "09:00" }]
+      closesItself: true
+      """
+    When 2 hours pass
+    And I snooze it until "2027-03-11T09:00:00Z"
+    And I finish this occurrence
+    Then its next alert is "2027-03-12T08:00:00.000Z"
+    When 3 days pass
+    And 1 hours pass
+    And 24 hours pass
+    Then the reminder is finished
+
+  Scenario: Done before any alert finishes a reminder that closes itself
+    Given it is "2027-03-10T07:00:00Z"
+    And the reminder is:
+      """
+      title: Birthday
+      type: event
+      date: "2027-03-15"
+      repeat: "15 3 *"
+      closesItself: true
+      """
+    When I finish this occurrence
+    Then its next alert is "2028-03-12T08:00:00.000Z"
+
+  Scenario: An alert snoozed past the day still comes and can be answered that day
+    Given it is "2027-03-15T06:00:00Z"
+    And the reminder is:
+      """
+      title: Birthday
+      type: event
+      date: "2027-03-15"
+      repeat: "15 3 *"
+      closesItself: true
+      """
+    When 1 hours pass
+    And I snooze it until "2027-03-16T09:00:00Z"
+    And 26 hours pass
+    Then it has alerted 2 times
+    And it now waits for "2027-03-15"
+    When I press Done on the last reminder
+    Then it now waits for "2028-03-15"
+
+  Scenario: Done on a sticky reminder that closes itself stops the hourly repeats
+    Given it is "2027-03-10T07:00:00Z"
+    And the reminder is:
+      """
+      title: Coupon
+      type: event
+      date: "2027-03-12"
+      steps: [{ days: 2, at: "09:00" }, { days: 0, at: "09:00" }]
+      sticky: true
+      closesItself: true
+      """
+    When 1 hours pass
+    Then its next alert is "2027-03-10T09:00:00.000Z"
+    When I press Done on the last reminder
+    Then its next alert is "2027-03-12T08:00:00.000Z"
+
+  Scenario: An open reminder can be changed to close by itself
+    Given it is "2027-03-15T06:00:00Z"
+    And the reminder is:
+      """
+      title: Birthday
+      type: event
+      date: "2027-03-15"
+      repeat: "15 3 *"
+      """
+    When I let it close by itself
+    And 2 hours pass
+    And 16 hours pass
+    Then it now waits for "2028-03-15"

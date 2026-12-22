@@ -63,6 +63,18 @@ final class ManageReminderContext implements Context
         Assert::same($this->current()->view()['nextAlert'], $time);
     }
 
+    #[Then('it has alerted :count times')]
+    public function alerted(int $count): void
+    {
+        Assert::count($this->events->notifications, $count);
+    }
+
+    #[Then('it has no alert planned')]
+    public function noAlertPlanned(): void
+    {
+        Assert::null($this->current()->view()['nextAlert']);
+    }
+
     #[Then('it has no next alert')]
     public function quiet(): void
     {
@@ -250,6 +262,29 @@ final class ManageReminderContext implements Context
     public function finished(): void
     {
         Assert::same($this->current()->status, 'DONE');
+    }
+
+    #[Then('the reminder is still open')]
+    public function stillOpen(): void
+    {
+        Assert::same($this->current()->status, 'OPEN');
+    }
+
+    #[Then('it now waits for :day')]
+    public function waitsFor(string $day): void
+    {
+        Assert::same($this->current()->day, $day);
+    }
+
+    #[When('I let it close by itself')]
+    public function letItClose(): void
+    {
+        $r = $this->current();
+        $this->execute(new Request('save', [
+            'id' => $r->id,
+            'occurrence' => $r->occurrence(),
+            'definition' => ['closesItself' => true] + $r->spec->raw,
+        ]));
     }
 
     #[When('I change only its snooze to :duration')]

@@ -142,7 +142,7 @@ mutation Dentist($d: JSON!) {
 ```
 
 `title` and local `date` (YYYY-MM-DD) are required. Optional fields include
-`time` (HH:MM), `zone`, `type`, `sticky`, a string `context` reference,
+`time` (HH:MM), `zone`, `type`, `sticky`, `closesItself`, a string `context` reference,
 `link`, `urgency`, `channels`, `expiresIn`, `snooze`, `ageFrom` (year), `steps`, `repeat`
 and an inclusive `until` date. `snooze` is how long the notification's Snooze button snoozes
 (a duration such as `15m`, `1h` or `1d`; default `1d`); changing it plans nothing again. The due date is independent of the next alert.
@@ -161,6 +161,14 @@ Override the warning list with up to 50 steps such as
 to 365 days or 525600 minutes. Overdue deadlines continue until completion
 or the next occurrence's warnings. Missed alerts coalesce. Sticky repeats
 request push hourly until the next warning, completion or the end of an event.
+
+By default Done finishes the occurrence with all its later alerts (paid on the first warning is
+paid), and an occurrence nobody answers stays open. With `closesItself: true` (a birthday, a coupon)
+Done answers only the alert that is out or snoozed: the later alerts still come. Without one out,
+Done finishes the occurrence. When its day is over the occurrence is done by itself, without a
+notification: a series goes on to its next date, a one-off ends. A `deadline` that closes itself has
+no overdue alerts. An alert snoozed past the day still comes, and the occurrence closes at the end of
+that day.
 
 A reminder's notification asks the notifier for a `group` (`reminder:<id>`, so a new alert replaces
 the one shown), `sticky` as the reminder says, and two buttons: Done and Snooze (titled with the
