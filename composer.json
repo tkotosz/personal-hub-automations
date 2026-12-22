@@ -18,7 +18,7 @@
         "thecodingmachine/safe": "^3.5",
         "tkotosz/cloudevents-outbox": "^0.2",
         "tkotosz/graphql-federation": "^0.1",
-        "tkotosz/personal-hub-sdk": "^0.2",
+        "tkotosz/personal-hub-sdk": "^0.3",
         "tkotosz/turnout": "^0.16",
         "tkotosz/turnout-opentelemetry": "^0.1"
     },
