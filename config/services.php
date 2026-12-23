@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Application\ListDecisions\ReadModel\ListedDecisions;
 use App\Application\ListRules\ReadModel\ListedRules;
 use App\Application\ListRuns\ReadModel\ListedRuns;
 use App\Application\Shared\Lifetime;
@@ -9,6 +10,7 @@ use App\Application\Shared\OwnerTimeZone;
 use App\Domain\Announcements;
 use App\Domain\Catalog;
 use App\Domain\Chain;
+use App\Domain\Decisions;
 use App\Domain\Ids;
 use App\Domain\Reminders;
 use App\Domain\Rules;
@@ -22,6 +24,7 @@ use App\Infrastructure\Http\HttpServices;
 use App\Infrastructure\Postgres\Connection;
 use App\Infrastructure\Postgres\PostgresRules;
 use App\Infrastructure\Postgres\PostgresRuns;
+use App\Infrastructure\Postgres\SqlDecisions;
 use App\Infrastructure\Postgres\SqlReminders;
 use App\Infrastructure\Postgres\SqlScheduler;
 use App\Infrastructure\Telemetry\TracedChain;
@@ -81,6 +84,8 @@ return [
     // owner's time zone (AUTOMATIONS_TIME_ZONE, Europe/Budapest by default)
     Scheduler::class => SqlScheduler::class,
     Reminders::class => SqlReminders::class,
+    Decisions::class => SqlDecisions::class,
+    ListedDecisions::class => SqlDecisions::class,
     Rules::class => PostgresRules::class,
     ListedRules::class => PostgresRules::class,
     Runs::class => PostgresRuns::class,

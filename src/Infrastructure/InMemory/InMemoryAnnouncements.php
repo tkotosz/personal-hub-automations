@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\InMemory;
 
 use App\Domain\Announcements;
+use App\Domain\Decision;
 use App\Domain\Notification;
 use App\Domain\Run;
 use App\Domain\Withdrawal;
@@ -76,6 +77,14 @@ final class InMemoryAnnouncements implements Announcements
     {
         $this->finished[] = "$run->id {$run->status->value}";
     }
+    /** @var list<string> each change of a decision, its status */
+    public array $decisions = [];
+
+    public function decision(Decision $decision): void
+    {
+        $this->decisions[] = $decision->status->value;
+    }
+
     public function changed(string $id, int $revision, ?string $ruleId): void
     {
     }

@@ -78,6 +78,33 @@ final readonly class Values
     }
 
     /**
+     * The value as it can be shown now: a reference that leads somewhere is replaced, one that does not
+     * (a step still to come) stays as written.
+     */
+    public function shown(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map($this->shown(...), $value);
+        }
+        if (!is_string($value)) {
+            return $value;
+        }
+        if (preg_match(self::ONLY_A_REFERENCE, $value, $only) === 1) {
+            return $this->at($only[1] ?? '') ?? $value;
+        }
+
+        return preg_replace_callback(
+            self::REFERENCE,
+            function (array $reference): string {
+                $known = $this->at(is_string($reference[1] ?? null) ? $reference[1] : '');
+
+                return $known === null ? (is_string($reference[0]) ? $reference[0] : '') : self::text($known);
+            },
+            $value,
+        );
+    }
+
+    /**
      * Whether every condition holds.
      *
      * @param list<Condition> $conditions

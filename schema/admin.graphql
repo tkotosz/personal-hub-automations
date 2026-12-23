@@ -8,7 +8,7 @@ scalar JSON
 
 """
 A rule of the owner's: "when this happens, do that". Its document has a `trigger` (an event type,
-a schedule, or by hand only) and `steps` (call, check, wait, delay, notify, reminder, stop); see the automations
+a schedule, or by hand only) and `steps` (call, check, wait, delay, notify, reminder, ask, stop); see the automations
 service's README for the document's shape.
 """
 type AutomationRule @key(fields: "id") {
@@ -89,7 +89,7 @@ enum AutomationRunStatus {
 type AutomationRunStep {
   "The step's id in the rule (`steps.<id>` in references)."
   stepId: String!
-  "call, check, wait, delay, notify, reminder or stop."
+  "call, check, wait, delay, notify, reminder, ask or stop."
   kind: String!
   status: AutomationStepStatus!
   "What it was given, its references resolved (a call's inputs, a notification, a wait's events)."
@@ -192,7 +192,84 @@ type AutomationAgenda {
   userErrors: [UserError!]!
 }
 
+"""
+Something the owner decides: a question from a rule or an agent, with choices that carry what they do.
+What it asks never changes. The answer takes effect at once: it starts a run with the choice's steps.
+Kept 90 days after it ended. An agent sees only what it asked itself.
+"""
+type AutomationDecision @key(fields: "id") {
+  id: ID!
+  question: String!
+  text: String
+  "Where to read more: a path in the admin app."
+  link: String
+  "The rule's name when it asked, or the agent's (claude)."
+  askedBy: String!
+  "The rule that asked; null when an agent did."
+  ruleId: ID
+  status: AutomationDecisionStatus!
+  choices: [AutomationDecisionChoice!]!
+  "The index of the choice last made."
+  choice: Int
+  "What the owner added in words."
+  comment: String
+  "The run that carries out the last answer; null when the choice does nothing."
+  runId: ID
+  "Why it is open again: what the last answer started did not work, or may not have."
+  error: String
+  askedAt: DateTime!
+  "When it ends by itself; null: it waits for the answer."
+  expiresAt: DateTime
+  endedAt: DateTime
+}
+
+enum AutomationDecisionStatus {
+  "It waits for the owner."
+  OPEN
+  ANSWERED
+  "Nobody answered in time."
+  EXPIRED
+  "Taken back: it no longer mattered."
+  WITHDRAWN
+}
+
+type AutomationDecisionChoice {
+  "The index to answer with."
+  index: Int!
+  label: String!
+  "What it does, in order; empty: the answer is only kept."
+  actions: [AutomationDecisionAction!]!
+}
+
+"One step of a choice, as it will run."
+type AutomationDecisionAction {
+  "call, check, wait, delay, notify, reminder or stop."
+  kind: String!
+  "The tool a call runs (mail_update)."
+  tool: String
+  "It may delete, or do what cannot be taken back."
+  destructive: Boolean!
+  "What it is given: a call's inputs, a notification, a reminder. `{{ … }}` is known only when it runs."
+  details: JSON
+  "When it runs at all; null: always."
+  conditions: JSON
+}
+
+type AutomationDecisionConnection {
+  nodes: [AutomationDecision!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type AutomationDecisionPayload {
+  decision: AutomationDecision
+  userErrors: [UserError!]!
+}
+
 type Query {
+  "The decisions, newest first: in one state or any."
+  automationDecisions(status: AutomationDecisionStatus, first: Int, after: String): AutomationDecisionConnection!
+  automationDecision(id: ID!): AutomationDecision
   validateAutomationRule(document: JSON!, time: String): AutomationPreview!
   dryRunAutomationRule(document: JSON!, event: JSON, inputs: JSON, time: String, results: JSON): AutomationPreview!
   automationReminder(id: ID!): AutomationReminder
@@ -238,7 +315,41 @@ type AutomationRunPayload {
   userErrors: [UserError!]!
 }
 
+"""
+A question for the owner. Each of `choices` (1 to 5) is `{ "label", "do": [steps] }`: up to 10 steps as in a
+rule's document (call, reminder, notify, delay, wait, check, stop), or none for an answer that is only kept.
+"""
+input AskAutomationDecisionInput {
+  question: String!
+  text: String
+  "A path in the admin app."
+  link: String
+  choices: JSON!
+  "A duration (2h, 14d); without it the question waits until it is answered."
+  expiresIn: String
+  "low, normal (the default) or high."
+  urgency: String
+  "What it is about: asked again with the same key, the first one is given back, whatever its state."
+  key: String
+}
+
+input AnswerAutomationDecisionInput {
+  id: ID!
+  "The choice's index."
+  choice: Int!
+  "Something to add in words, for whoever asked."
+  comment: String
+  "From a button of the notification: the key its link carries."
+  buttonKey: String
+}
+
 type Mutation {
+  "Asks the owner. The question is checked against the catalog: each problem is a userError at its place."
+  askAutomationDecision(input: AskAutomationDecisionInput!): AutomationDecisionPayload!
+  "The owner's answer, from the admin app only; an agent is refused (FORBIDDEN)."
+  answerAutomationDecision(input: AnswerAutomationDecisionInput!): AutomationDecisionPayload!
+  "Takes an open decision back. An agent only what it asked itself."
+  withdrawAutomationDecision(id: ID!): AutomationDecisionPayload!
   cancelAutomationRun(id: ID!): AutomationRunPayload!
   resolveAutomationRun(id: ID!, decision: AutomationResolution!, result: JSON): AutomationRunPayload!
   createAutomationReminder(definition: JSON!, key: String): AutomationReminderPayload!

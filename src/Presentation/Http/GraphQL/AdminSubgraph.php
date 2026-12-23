@@ -4,14 +4,22 @@ declare(strict_types=1);
 
 namespace App\Presentation\Http\GraphQL;
 
+use App\Application\AnswerDecision\AnswerDecision;
+use App\Application\AnswerDecision\Data\Answer;
+use App\Application\AskQuestion\AskQuestion;
+use App\Application\AskQuestion\Data\AgentQuestion;
 use App\Application\ControlRun\ControlRun;
-use App\Application\ControlRun\Data\Decision;
+use App\Application\ControlRun\Data\Decision as RunDecision;
 use App\Application\DeleteRule\Data\RuleToDelete;
 use App\Application\DeleteRule\DeleteRule;
+use App\Application\FindDecision\Data\DecisionQuery;
+use App\Application\FindDecision\FindDecision;
 use App\Application\FindRule\Data\RuleQuery;
 use App\Application\FindRule\FindRule;
 use App\Application\FindRun\Data\RunQuery;
 use App\Application\FindRun\FindRun;
+use App\Application\ListDecisions\Data\DecisionsQuery;
+use App\Application\ListDecisions\ListDecisions;
 use App\Application\ListRules\Data\RulesQuery;
 use App\Application\ListRules\ListRules;
 use App\Application\ListRuns\Data\RunsQuery;
@@ -28,6 +36,11 @@ use App\Application\ShowCatalog\Data\CatalogQuery;
 use App\Application\ShowCatalog\ShowCatalog;
 use App\Application\SwitchRule\Data\RuleSwitch;
 use App\Application\SwitchRule\SwitchRule;
+use App\Application\WithdrawDecision\Data\DecisionToWithdraw;
+use App\Application\WithdrawDecision\WithdrawDecision;
+use App\Domain\Decision;
+use App\Domain\DecisionRefused;
+use App\Domain\DecisionStatus;
 use App\Domain\InvalidRule;
 use App\Domain\Rule;
 use App\Domain\RuleNotFound;
@@ -35,6 +48,7 @@ use App\Domain\RuleNotStarted;
 use App\Domain\Run;
 use App\Domain\RunNotFound;
 use App\Domain\RunStatus;
+use PersonalHub\Sdk\Actor\Actor;
 use RuntimeException;
 use Tkotosz\GraphQLFederation\Subgraph;
 use Turnout\Pipeline\BrokenPipe;
@@ -52,7 +66,7 @@ final class AdminSubgraph
 {
     private ?Subgraph $subgraph = null;
 
-    public function __construct(private readonly Pipelines $pipelines)
+    public function __construct(private readonly Pipelines $pipelines, private readonly Actor $actor)
     {
     }
 
@@ -76,6 +90,23 @@ final class AdminSubgraph
                 'Mutation.upsertAutomationReminder' => fn (mixed $r, array $a): array => $this->reminder($a, 'save'),
                 'Mutation.withdrawAutomationReminder' => fn (mixed $r, array $a): array =>
                     $this->reminder($a, 'withdraw'),
+                'Query.automationDecisions' => fn (mixed $r, array $a): array => $this->decisions($a),
+                'Query.automationDecision' => fn (mixed $r, array $a): ?array => $this->decision(Arguments::id($a)),
+                'Mutation.askAutomationDecision' => fn (mixed $r, array $a): array => $this->decisionPayload(
+                    $this->pipelines->run(AskQuestion::class, new AgentQuestion(
+                        array_filter(Arguments::input($a), static fn (mixed $value): bool => $value !== null),
+                        $this->agent() ?? Actor::OWNER,
+                    )),
+                ),
+                'Mutation.answerAutomationDecision' => fn (mixed $r, array $a): array => $this->answer(
+                    Arguments::input($a),
+                ),
+                'Mutation.withdrawAutomationDecision' => fn (mixed $r, array $a): array => $this->decisionPayload(
+                    $this->pipelines->run(
+                        WithdrawDecision::class,
+                        new DecisionToWithdraw(Arguments::id($a), $this->agent()),
+                    ),
+                ),
                 'Query.automationRules' => fn (mixed $r, array $a): array => $this->rules($a),
                 'Query.automationRule' => fn (mixed $r, array $a): ?array => $this->rule(Arguments::id($a)),
                 'Query.automationRuns' => fn (mixed $r, array $a): array => $this->runs(
@@ -113,6 +144,9 @@ final class AdminSubgraph
                 ),
             ],
             references: [
+                'AutomationDecision' => fn (array $representation): ?array => $this->decision(
+                    Arguments::id($representation),
+                ),
                 'AutomationRule' => fn (array $representation): ?array => $this->rule(Arguments::id($representation)),
                 'AutomationRun' => fn (array $representation): ?array => $this->run(Arguments::id($representation)),
             ],
@@ -246,6 +280,85 @@ final class AdminSubgraph
                 => throw new RuntimeException('The rule could not be saved', 0, $rule->exception),
         };
     }
+
+    /** The agent that asks (`x-hub-client`); null for the owner, and when the request names nobody. */
+    private function agent(): ?string
+    {
+        $who = $this->actor->current();
+
+        return $who === Actor::OWNER ? null : $who;
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function decisions(array $args): array
+    {
+        [$first, $offset] = Arguments::paging($args);
+        $status = DecisionStatus::tryFrom(Arguments::string($args, 'status') ?? '');
+        $page = $this->pipelines->run(
+            ListDecisions::class,
+            new DecisionsQuery($status, $this->agent(), $first, $offset),
+        );
+        if ($page instanceof BrokenPipe) {
+            throw new RuntimeException('The decisions could not be read', 0, $page->exception);
+        }
+
+        return Shapes::page(
+            array_map(Shapes::decision(...), $page->decisions),
+            $page->hasNextPage,
+            $page->totalCount,
+            $offset,
+        );
+    }
+
+    /** @return array<string, mixed>|null */
+    private function decision(string $id): ?array
+    {
+        $decision = $this->pipelines->run(FindDecision::class, new DecisionQuery($id, $this->agent()));
+
+        return match (true) {
+            $decision instanceof Decision => Shapes::decision($decision),
+            $decision instanceof DecisionRefused => null,
+            $decision instanceof BrokenPipe
+                => throw new RuntimeException('The decision could not be read', 0, $decision->exception),
+        };
+    }
+
+    /**
+     * Only a request surely from the admin app is the owner's: one that names nobody is refused.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private function answer(array $input): array
+    {
+        return $this->decisionPayload($this->pipelines->run(AnswerDecision::class, new Answer(
+            Arguments::string($input, 'id') ?? '',
+            is_int($input['choice'] ?? null) ? $input['choice'] : -1,
+            Arguments::string($input, 'comment'),
+            $this->actor->current() === Actor::OWNER,
+            ($input['buttonKey'] ?? null) !== null,
+            Arguments::string($input, 'buttonKey'),
+        )));
+    }
+
+    /** @return array<string, mixed> */
+    private function decisionPayload(Decision|DecisionRefused|InvalidRule|BrokenPipe $decision): array
+    {
+        return match (true) {
+            $decision instanceof Decision => ['decision' => Shapes::decision($decision), 'userErrors' => []],
+            $decision instanceof DecisionRefused => ['decision' => null, 'userErrors' => [
+                Shapes::error(['id'], $decision->code, $decision->message),
+            ]],
+            $decision instanceof InvalidRule
+                => ['decision' => null, 'userErrors' => Shapes::problems($decision, ['input'], 'INVALID_QUESTION')],
+            $decision instanceof BrokenPipe
+                => throw new RuntimeException('The decision could not be saved', 0, $decision->exception),
+        };
+    }
+
     /** @param array<string,mixed> $args
      * @return array<string,mixed>
      */
@@ -269,7 +382,7 @@ final class AdminSubgraph
     {
         $result = $this->pipelines->run(
             ControlRun::class,
-            new Decision(Arguments::id($args), $action, $args['result'] ?? null)
+            new RunDecision(Arguments::id($args), $action, $args['result'] ?? null)
         );
         if ($result instanceof BrokenPipe) {
             throw new RuntimeException('Run decision failed', 0, $result->exception);

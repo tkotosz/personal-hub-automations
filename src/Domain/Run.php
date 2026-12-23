@@ -24,6 +24,8 @@ final class Run
     public const int MAX_STARTS_PER_HOUR = 20;
     /** Finished runs are kept this many days. */
     public const int KEEP_DAYS = 30;
+    /** What started it (`trigger.kind`) when it carries out an answer of the owner's. */
+    private const string DECISION = 'decision';
 
     /**
      * @param non-empty-string $id
@@ -115,16 +117,72 @@ final class Run
         $this->countedAt ??= $at;
     }
 
-    /** What its steps can refer to: the trigger, the run, the results so far. */
+    /**
+     * A new run of what the owner chose, its first step due now. It has no rule: it goes by its own
+     * snapshot, and never counts toward a limit.
+     *
+     * @param non-empty-string $id
+     */
+    public static function chosen(
+        string $id,
+        Decision $decision,
+        int $choice,
+        Document $document,
+        DateTimeImmutable $at,
+        ?string $trace,
+    ): self {
+        return new self(
+            $id,
+            $decision->id,
+            $decision->question,
+            null,
+            [
+                'kind' => self::DECISION,
+                'time' => $at->format(DATE_ATOM),
+                'decisionId' => $decision->id,
+                'choice' => $decision->choices[$choice]->label ?? '',
+                'known' => $decision->known,
+            ],
+            RunStatus::Running,
+            [],
+            0,
+            [],
+            null,
+            $at,
+            null,
+            null,
+            $at,
+            $document,
+            reportFailure: false,
+            trace: $trace,
+        );
+    }
+
+    /** The decision whose answer it carries out; null for a run of a rule. */
+    public function decisionId(): ?string
+    {
+        return ($this->trigger['kind'] ?? null) === self::DECISION ? $this->ruleId : null;
+    }
+
+    /**
+     * What its steps can refer to: the trigger, the run, the results so far. The steps of an answer
+     * refer to what was known when the question was asked.
+     */
     public function values(): Values
     {
+        $trigger = $this->trigger;
         $steps = [];
+        if ($this->decisionId() !== null) {
+            $known = is_array($trigger['known'] ?? null) ? $trigger['known'] : [];
+            $trigger = $known['trigger'] ?? [];
+            $steps = is_array($known['steps'] ?? null) ? $known['steps'] : [];
+        }
         foreach ($this->steps as $record) {
             $steps[$record->id] = $record->result;
         }
 
         return new Values([
-            'trigger' => $this->trigger,
+            'trigger' => $trigger,
             'run' => ['id' => $this->id, 'ruleId' => $this->ruleId, 'startedAt' => $this->startedAt->format(DATE_ATOM)],
             'steps' => $steps,
         ]);
