@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Events;
 
 use App\Domain\Announcements;
+use App\Domain\Decision;
 use App\Domain\Notification;
 use App\Domain\Run;
 use App\Domain\Withdrawal;
@@ -121,6 +122,16 @@ final readonly class OutboxAnnouncements implements Announcements
             $this->pdo->rollBack();
         }
     }
+    public function decision(Decision $decision): void
+    {
+        $this->record('automations.decision.changed', $decision->id, [
+            'id' => $decision->id,
+            'status' => $decision->status->value,
+            'choice' => $decision->choice === null ? null : $decision->choices[$decision->choice]->label ?? null,
+            'ruleId' => $decision->ruleId(),
+        ]);
+    }
+
     public function changed(string $id, int $revision, ?string $ruleId): void
     {
         $this->record('automations.reminder.changed', $id, ['id' => $id, 'revision' => $revision, 'ruleId' => $ruleId]);

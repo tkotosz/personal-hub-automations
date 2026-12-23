@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Tests\Application\AskOwnerContext;
 use App\Tests\Application\AutomationsContext;
 use App\Tests\Application\LimitsContext;
 use App\Tests\Application\ManageReminderContext;
@@ -33,6 +34,7 @@ return new Config()->withProfile(
             RulesContext::class,
             LimitsContext::class,
             ManageReminderContext::class,
+            AskOwnerContext::class,
         ),
     ),
 );

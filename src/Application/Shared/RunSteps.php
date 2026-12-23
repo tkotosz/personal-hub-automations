@@ -6,6 +6,7 @@ namespace App\Application\Shared;
 
 use App\Domain\ActionStep;
 use App\Domain\Announcements;
+use App\Domain\AskStep;
 use App\Domain\CallAnswer;
 use App\Domain\CallStep;
 use App\Domain\Catalog;
@@ -54,6 +55,7 @@ final readonly class RunSteps
 
     public function __construct(
         private ReminderManager $reminders,
+        private DecisionDesk $decisions,
         private Scheduler $scheduler,
         private ClockInterface $clock,
         private Ids $ids,
@@ -87,12 +89,15 @@ final readonly class RunSteps
                 ) {
                     return;
                 }
-                $rule = $this->rules->get($current->ruleId);
+                $rule = $this->ruleOf($current);
                 if ($rule === null) {
                     return;
                 }
                 $this->complete($current, $rule, $work, $answer, $this->clock->now());
                 $this->runs->save($current);
+                if ($current->status === RunStatus::Uncertain) {
+                    $this->decisions->after($current, $this->clock->now());
+                }
             });
         }
     }
@@ -110,11 +115,12 @@ final readonly class RunSteps
             if ($run->unsafe) {
                 $run->uncertain();
                 $this->runs->save($run);
+                $this->decisions->after($run, $now);
                 return null;
             }
             $run->dispatch = null;
         }
-        $rule = $this->rules->get($run->ruleId);
+        $rule = $this->ruleOf($run);
         if (
             $rule === null || (!$rule->enabled && $rule->pausedReason === null
             && ($run->trigger['kind'] ?? '') !== 'manual')
@@ -175,6 +181,25 @@ final readonly class RunSteps
         return true;
     }
 
+    /** The run's rule. What the owner chose has none: its run goes by its own steps, always on. */
+    private function ruleOf(Run $run): ?Rule
+    {
+        if ($run->decisionId() === null) {
+            return $this->rules->get($run->ruleId);
+        }
+
+        return $run->snapshot === null ? null : new Rule(
+            $run->id,
+            $run->ruleName,
+            $run->snapshot,
+            true,
+            null,
+            false,
+            $run->startedAt,
+            $run->startedAt,
+        );
+    }
+
     /** Whether the run's wait is over and the step at hand can go on (or the run ended). */
     private function waitOver(Run $run, Rule $rule, Step $step, DateTimeImmutable $now): bool
     {
@@ -221,6 +246,7 @@ final readonly class RunSteps
             $step instanceof DelayStep => $this->delay($run, $step, $now),
             $step instanceof WaitStep => $this->wait($run, $step, $now),
             $step instanceof ActionStep => $this->local($run, $rule, $step, $now),
+            $step instanceof AskStep => $this->ask($run, $step, $now),
             default => throw new RuntimeException("A step of an unknown kind: $kind"),
         };
     }
@@ -239,6 +265,23 @@ final readonly class RunSteps
             return;
         }
         $run->keep(new StepRecord($step->id, 'reminder', StepStatus::Done, $input, $result, null, 1, $now, $now));
+        $run->moveOn();
+    }
+
+    private function ask(Run $run, AskStep $step, DateTimeImmutable $now): void
+    {
+        $decision = $this->decisions->fromRule($run, $step);
+        $run->keep(new StepRecord(
+            $step->id,
+            'ask',
+            StepStatus::Done,
+            ['question' => $decision->question],
+            ['id' => $decision->id],
+            null,
+            1,
+            $now,
+            $now,
+        ));
         $run->moveOn();
     }
 
@@ -577,6 +620,7 @@ final readonly class RunSteps
         if (!$run->didNothing()) {
             $this->announcements->finished($run);
         }
+        $this->decisions->after($run, $now);
         if (in_array($status, [RunStatus::Failed, RunStatus::TimedOut], true) && $run->reportFailure) {
             $this->announcements->notify(new Notification(
                 $run->id,
@@ -617,6 +661,7 @@ final readonly class RunSteps
             $step instanceof WaitStep => 'wait',
             $step instanceof DelayStep => 'delay',
             $step instanceof ActionStep => $step->reminder === null ? 'stop' : 'reminder',
+            $step instanceof AskStep => 'ask',
             default => 'notify',
         };
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\StartScheduled\Component;
 
+use App\Application\Shared\DecisionDesk;
 use App\Application\Shared\OwnerTimeZone;
 use App\Application\Shared\ReminderManager;
 use App\Application\Shared\StartRun;
@@ -22,6 +23,7 @@ final readonly class StartDue
         private Rules $rules,
         private ReminderManager $reminders,
         private StartRun $start,
+        private DecisionDesk $decisions,
         private OwnerTimeZone $zone,
         private ClockInterface $clock,
         private Chain $chain,
@@ -38,6 +40,7 @@ final readonly class StartDue
         $now = $this->clock->now();
         $count = 0;
         $this->reminders->due($now);
+        $this->decisions->due($now);
         $this->scheduler->plan('worker', 'heartbeat', $now);
         foreach ($this->scheduler->due('schedule', $now) as $id => $first) {
             $rule = $this->rules->get($id);

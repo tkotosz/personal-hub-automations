@@ -11,8 +11,10 @@ use function Safe\preg_match;
 /**
  * A rule's document read and checked. Its shape: a `trigger` (`event: <type>`, `schedule:
  * { every, at }`, or `manual: { inputs: [...] }`) and 1 to 50 `steps`, each with an optional `id`
- * and `if`, and exactly one of `call`, `check`, `wait`, `delay`, `notify`; an optional
- * `maxRunsPerHour` (1 to 1000, default 20). With the catalog, also
+ * and `if`, and exactly one of `call`, `check`, `wait`, `delay`, `notify`, `reminder`, `stop`, `ask`; an
+ * optional `maxRunsPerHour` (1 to 1000, default 20). The steps of an `ask` step's choices are read the
+ * same way; kept by themselves (Decision), their document names in `before` the steps that came
+ * before them. With the catalog, also
  * what a rule must not get wrong: an event no service publishes, a tool no service offers, an
  * input the tool does not have or a required one missing, a destructive tool not allowed, a
  * reference to a step that does not come before. Every problem is reported, not only the first.
@@ -21,13 +23,13 @@ use function Safe\preg_match;
  */
 final class DocumentCheck
 {
-    private const array STEP_KINDS = ['call', 'check', 'wait', 'delay', 'notify', 'stop', 'reminder'];
+    public const array STEP_KINDS = ['call', 'check', 'wait', 'delay', 'notify', 'stop', 'reminder', 'ask'];
     private const array STEP_KEYS = [
         'call' => ['inputs', 'allowDestructive', 'acceptErrors', 'retryErrors'],
         'check' => [],
         'wait' => ['timeout'],
         'delay' => [],
-        'notify' => [], 'stop' => [], 'reminder' => [],
+        'notify' => [], 'stop' => [], 'reminder' => [], 'ask' => [],
     ];
 
     /** @var list<RuleProblem> */
@@ -38,7 +40,8 @@ final class DocumentCheck
     /** @var list<string> */
     private array $ids = [];
 
-    private function __construct(private readonly ?Catalog $catalog)
+    /** @param bool $answer whether the steps read are a choice's of a question, not a rule's */
+    private function __construct(private readonly ?Catalog $catalog, private bool $answer = false)
     {
     }
 
@@ -58,13 +61,35 @@ final class DocumentCheck
         return new self(null)->document($raw);
     }
 
+    /**
+     * A question asked by itself, not by a rule: checked as an `ask` step is, with nothing to refer to
+     * but the choice's own steps.
+     *
+     * @throws RuntimeException the catalog cannot be read
+     */
+    public static function question(mixed $raw, Catalog $catalog): Question|InvalidRule
+    {
+        $check = new self($catalog);
+        if (is_array($raw)) {
+            if (Privacy::clean($raw) !== $raw) {
+                $check->problem([], 'Credentials cannot be stored in a question.');
+            }
+            $check->references(self::withoutSteps($raw), [], Trigger::manual([]));
+        }
+        $question = $check->ask($raw, [], Trigger::manual([]));
+
+        return $question === null || $check->problems !== []
+            ? new InvalidRule($check->problems !== [] ? $check->problems : [new RuleProblem([], 'No question.')])
+            : $question;
+    }
+
     private function document(mixed $raw): Document|InvalidRule
     {
         if (!is_array($raw) || array_is_list($raw)) {
             return new InvalidRule([new RuleProblem([], 'A rule is a map with a trigger and steps.')]);
         }
         /** @var array<string, mixed> $raw */
-        $this->unknownKeys($raw, ['version', 'trigger', 'steps', 'ruleKey', 'maxRunsPerHour'], []);
+        $this->unknownKeys($raw, ['version', 'trigger', 'steps', 'ruleKey', 'maxRunsPerHour', 'before'], []);
         if (array_key_exists('version', $raw) && $raw['version'] !== 2) {
             $this->problem(['version'], 'Use version 2.');
         }
@@ -87,22 +112,14 @@ final class DocumentCheck
             $limit = Run::MAX_STARTS_PER_HOUR;
         }
         $trigger = $this->trigger($raw['trigger'] ?? null);
-        $steps = [];
-        $list = $raw['steps'] ?? null;
-        if (!is_array($list) || !array_is_list($list) || $list === []) {
-            $this->problem(['steps'], 'A rule has a list of 1 to ' . Document::MAX_STEPS . ' steps.');
-        } elseif (count($list) > Document::MAX_STEPS) {
-            $this->problem(['steps'], 'A rule has at most ' . Document::MAX_STEPS . ' steps.');
-        } else {
-            foreach ($list as $index => $step) {
-                $parsed = $this->step($step, $index, $trigger);
-                if ($parsed instanceof NotifyStep && $parsed->once && $index !== array_key_last($list)) {
-                    $this->problem(['steps', (string) $index, 'notify', 'once'], 'A one-time alert must be last.');
-                }
-                $steps[] = $parsed;
-            }
+        $before = $raw['before'] ?? null;
+        if ($before !== null && $this->catalog === null && is_array($before)) {
+            $this->answer = true;
+            $this->ids = $this->earlier = array_values(array_filter($before, is_string(...)));
+        } elseif (array_key_exists('before', $raw)) {
+            $this->problem(['before'], 'Unknown key before here.');
         }
-        $steps = array_values(array_filter($steps, static fn (?Step $step): bool => $step !== null));
+        $steps = $this->steps($raw['steps'] ?? null, ['steps'], $trigger, 'A rule', Document::MAX_STEPS);
         if ($this->problems !== [] || $trigger === null || $steps === []) {
             return new InvalidRule(
                 $this->problems !== [] ? $this->problems : [new RuleProblem([], 'The rule has no steps.')],
@@ -110,6 +127,131 @@ final class DocumentCheck
         }
 
         return new Document($raw + ['version' => 2], $trigger, $steps, $limit);
+    }
+
+    /**
+     * @param list<string> $path where the list is in the document
+     * @return list<Step>
+     */
+    private function steps(mixed $list, array $path, ?Trigger $trigger, string $whose, int $most): array
+    {
+        if (!is_array($list) || !array_is_list($list) || $list === []) {
+            $this->problem($path, "$whose has a list of 1 to $most steps.");
+
+            return [];
+        }
+        if (count($list) > $most) {
+            $this->problem($path, "$whose has at most $most steps.");
+
+            return [];
+        }
+        $steps = [];
+        foreach ($list as $index => $step) {
+            $parsed = $this->step($step, $index, [...$path, (string) $index], $trigger);
+            if ($parsed instanceof NotifyStep && $parsed->once && $index !== array_key_last($list)) {
+                $this->problem([...$path, (string) $index, 'notify', 'once'], 'A one-time alert must be last.');
+            }
+            $steps[] = $parsed;
+        }
+
+        return array_values(array_filter($steps, static fn (?Step $step): bool => $step !== null));
+    }
+
+    /**
+     * A question for the owner: its texts, and its choices with the steps each runs.
+     *
+     * @param list<string> $path
+     */
+    private function ask(mixed $raw, array $path, ?Trigger $trigger): ?Question
+    {
+        if (!is_array($raw) || !is_string($raw['question'] ?? null) || trim($raw['question']) === '') {
+            return $this->problem($path, 'ask has a question and choices, and may have text, link, key, expiresIn '
+                . 'and urgency.');
+        }
+        $this->unknownKeys($raw, ['question', 'text', 'link', 'key', 'expiresIn', 'urgency', 'choices'], $path);
+        foreach (['text', 'key'] as $name) {
+            if (isset($raw[$name]) && !is_string($raw[$name])) {
+                $this->problem([...$path, $name], "$name is a text.");
+            }
+        }
+        $link = $raw['link'] ?? null;
+        if ($link !== null && !Notification::link($link)) {
+            $this->problem([...$path, 'link'], 'link is a path in the admin app, starting with /.');
+        }
+        $expires = Duration::from($raw['expiresIn'] ?? null);
+        if (isset($raw['expiresIn']) && $expires === null) {
+            $this->problem([...$path, 'expiresIn'], 'expiresIn is a duration (2h, 14d).');
+        }
+        $urgency = Urgency::tryFrom(is_string($raw['urgency'] ?? null) ? $raw['urgency'] : 'normal');
+        if ($urgency === null) {
+            $this->problem([...$path, 'urgency'], 'urgency is low, normal or high.');
+        }
+        $list = $raw['choices'] ?? null;
+        if (!is_array($list) || !array_is_list($list) || $list === [] || count($list) > Question::MAX_CHOICES) {
+            return $this->problem(
+                [...$path, 'choices'],
+                'choices is a list of 1 to ' . Question::MAX_CHOICES . ' { label, do }.',
+            );
+        }
+        $choices = [];
+        foreach ($list as $index => $choice) {
+            $choices[] = $this->choice($choice, [...$path, 'choices', (string) $index], $trigger);
+        }
+        $labels = array_map(static fn (?Choice $choice): ?string => $choice?->label, $choices);
+        if (count(array_unique($labels)) !== count($labels)) {
+            $this->problem([...$path, 'choices'], 'Each choice has a label of its own.');
+        }
+        $choices = array_values(array_filter($choices, static fn (?Choice $choice): bool => $choice !== null));
+
+        return $choices === [] ? null : new Question(
+            $raw['question'],
+            is_string($raw['text'] ?? null) ? $raw['text'] : null,
+            is_string($link) ? $link : null,
+            is_string($raw['key'] ?? null) ? $raw['key'] : null,
+            $expires,
+            $urgency ?? Urgency::Normal,
+            $choices,
+        );
+    }
+
+    /** @param list<string> $path */
+    private function choice(mixed $raw, array $path, ?Trigger $trigger): ?Choice
+    {
+        $label = is_array($raw) ? ($raw['label'] ?? null) : null;
+        if (!is_array($raw) || !is_string($label) || trim($label) === '' || mb_strlen($label) > 60) {
+            return $this->problem($path, 'A choice is { label, do }: a label of 1 to 60 characters and its steps.');
+        }
+        $this->unknownKeys($raw, ['label', 'do'], $path);
+        if (Values::references($label) !== []) {
+            $this->problem([...$path, 'label'], 'A label is the same every time: put what changes into the question.');
+        }
+        $steps = $raw['do'] ?? [];
+        if ($steps !== []) {
+            // the choices don't know of each other's steps, only of what came before the question
+            $inner = new self($this->catalog, true);
+            $inner->ids = $this->ids;
+            $inner->earlier = $this->earlier;
+            $inner->steps($steps, [...$path, 'do'], $trigger, 'A choice', Question::MAX_STEPS);
+            $this->problems = [...$this->problems, ...$inner->problems];
+        }
+
+        /** @var list<array<string, mixed>> $kept */
+        $kept = is_array($steps) ? array_values(array_filter($steps, is_array(...))) : [];
+
+        return new Choice(trim($label), $kept);
+    }
+
+    /**
+     * A question without its choices' steps, whose references are checked with the steps.
+     *
+     * @param array<array-key, mixed> $ask
+     * @return array<array-key, mixed>
+     */
+    private static function withoutSteps(array $ask): array
+    {
+        unset($ask['choices']);
+
+        return $ask;
     }
 
     /** @param list<Condition> $if
@@ -198,29 +340,34 @@ final class DocumentCheck
         return Trigger::manual($inputs, $types);
     }
 
-    private function step(mixed $raw, int $index, ?Trigger $trigger): ?Step
+    /** @param list<string> $path */
+    private function step(mixed $raw, int $index, array $path, ?Trigger $trigger): ?Step
     {
-        $path = ['steps', (string) $index];
         if (!is_array($raw) || array_is_list($raw)) {
-            return $this->problem($path, 'Use a map with one of call, check, wait, delay, stop, reminder or notify.');
+            return $this->problem($path, 'Use a map with one of ' . self::kinds() . '.');
         }
         $kinds = array_values(array_intersect(self::STEP_KINDS, array_keys($raw)));
         if (count($kinds) !== 1) {
-            return $this->problem($path, 'Choose exactly one of call, check, wait, delay, stop, reminder or notify.');
+            return $this->problem($path, 'Choose exactly one of ' . self::kinds() . '.');
         }
         $kind = $kinds[0];
         $this->unknownKeys($raw, ['id', 'if', $kind, ...self::STEP_KEYS[$kind]], $path);
-        $id = $raw['id'] ?? 'step' . ($index + 1);
+        if ($this->answer && $kind === 'ask') {
+            return $this->problem([...$path, 'ask'], 'A choice cannot ask again.');
+        }
+        $unnamed = ($this->answer ? 'do' : 'step') . ($index + 1);
+        $id = $raw['id'] ?? $unnamed;
         if (!$this->isName($id) || in_array($id, $this->ids, true)) {
             $this->problem(
                 [...$path, 'id'],
                 'A step id is letters, digits and _, starting with a letter, and unique in the rule.',
             );
-            $id = 'step' . ($index + 1);
+            $id = $unnamed;
         }
         /** @var string $id */
         $this->ids[] = $id;
-        $this->references($raw, $path, $trigger);
+        $ask = $raw['ask'] ?? null;
+        $this->references(is_array($ask) ? ['ask' => self::withoutSteps($ask)] + $raw : $raw, $path, $trigger);
         $if = array_key_exists('if', $raw) ? $this->conditions($raw['if'], [...$path, 'if']) : [];
         $step = match ($kind) {
             'call' => $this->call($id, $if, $raw, $path, $trigger),
@@ -230,10 +377,13 @@ final class DocumentCheck
             'stop' => $raw['stop'] === true ? new ActionStep($id, $if, null)
                 : $this->problem([...$path, 'stop'], 'Use stop: true.'),
             'reminder' => $this->reminder($id, $if, $raw['reminder'], $path),
+            'ask' => ($question = $this->ask($ask, [...$path, 'ask'], $trigger)) === null
+                ? null : new AskStep($id, $if, $question),
             default => $this->notify($id, $if, $raw['notify'], [...$path, 'notify']),
         };
         if (
             $step instanceof CallStep || $step instanceof WaitStep || $step instanceof CheckStep
+            || $step instanceof AskStep
             || ($step instanceof ActionStep && $step->reminder !== null)
         ) {
             $this->earlier[] = $id;
@@ -418,6 +568,9 @@ final class DocumentCheck
         ) {
             $this->problem([...$path, 'oncePer'], 'Use one reference for oncePer and omit once.');
         }
+        if ($this->answer && (array_key_exists('once', $raw) || array_key_exists('oncePer', $raw))) {
+            $this->problem([...$path, 'once'], 'A choice runs once anyway: omit once and oncePer.');
+        }
         $once = $raw['once'] ?? false;
         if (array_key_exists('once', $raw) && !is_bool($raw['once'])) {
             $this->problem([...$path, 'once'], 'once takes true or false.');
@@ -601,6 +754,11 @@ final class DocumentCheck
                 );
             }
         }
+    }
+
+    private static function kinds(): string
+    {
+        return implode(', ', array_slice(self::STEP_KINDS, 0, -1)) . ' or ' . array_last(self::STEP_KINDS);
     }
 
     private function isName(mixed $name): bool

@@ -99,6 +99,8 @@ final class TestContainer
             'INTEGER',
             substr($sql, strpos($sql, 'CREATE TABLE work') ?: 0)
         ));
+        $pdo->exec(file_get_contents(dirname(__DIR__) . '/migrations/007-decisions.sql'));
+
         return $pdo;
     }
 }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Presentation\Http\GraphQL;
 
 use App\Application\ShowCatalog\Data\CatalogView;
+use App\Domain\Choice;
+use App\Domain\Decision;
 use App\Domain\InvalidRule;
 use App\Domain\Rule;
 use App\Domain\RuleProblem;
@@ -71,6 +73,32 @@ final readonly class Shapes
             'startedAt' => self::time($run->startedAt),
             'finishedAt' => $run->finishedAt === null ? null : self::time($run->finishedAt),
             'error' => $run->error,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function decision(Decision $decision): array
+    {
+        return [
+            'id' => $decision->id,
+            'question' => $decision->question,
+            'text' => $decision->text,
+            'link' => $decision->link,
+            'askedBy' => $decision->askedBy,
+            'ruleId' => $decision->ruleId(),
+            'status' => $decision->status->value,
+            'choices' => array_map(static fn (int $index, Choice $choice): array => [
+                'index' => $index,
+                'label' => $choice->label,
+                'actions' => $decision->actions($index),
+            ], array_keys($decision->choices), $decision->choices),
+            'choice' => $decision->choice,
+            'comment' => $decision->comment,
+            'runId' => $decision->runId,
+            'error' => $decision->error,
+            'askedAt' => self::time($decision->askedAt),
+            'expiresAt' => $decision->expiresAt === null ? null : self::time($decision->expiresAt),
+            'endedAt' => $decision->endedAt === null ? null : self::time($decision->endedAt),
         ];
     }
 

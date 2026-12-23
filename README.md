@@ -72,6 +72,8 @@ steps:
   and `expiresIn` (a duration from the request). `reminder` takes the definition
   below plus an optional stable `key` scoped to the rule. Without a key the run and
   step identify the reminder. Its result exposes the reminder fields.
+- `ask` puts a question to the owner, with choices that carry what they do: see "Questions for the
+  owner" below. The run does not wait for the answer. Its result is `{ id }`.
 - **References:** `{{ path }}` in any text: `trigger.type`, `trigger.subject`, `trigger.data.…`,
   `trigger.inputs.…`, `trigger.time`, `steps.<id>.…`, `run.id`. A text that is only one reference
   takes the value as it is (a list, a number); inside a longer text it is written in. A path that
@@ -93,6 +95,45 @@ Saving checks the document against the catalog and reports every problem at its 
 unknown tool or input, a required input missing, a destructive tool without `allowDestructive`,
 an event no service publishes, a reference to a step that does not come before, more than 50
 steps.
+
+## Questions for the owner
+
+An `ask` step, or an agent through `askAutomationDecision`, asks the owner to decide. The question waits
+on the admin app's page To decide (`/decisions`) and as a notification:
+
+```yaml
+- ask:
+    question: "The water bill is {{ steps.mail.message.amount }}. Archive the mail?"   # at most 200 characters
+    text: "{{ trigger.data.subject }}"    # optional
+    link: /mail                           # optional: where to read more, an admin path
+    key: "{{ trigger.data.id }}"          # optional: asked once for this key by this rule
+    expiresIn: 14d                        # optional: otherwise it waits until it is answered
+    urgency: normal                       # optional: the notification's
+    choices:                              # 1 to 5, each with a label of its own (at most 60 characters)
+      - label: Archive it
+        do:                               # up to 10 steps, as a rule's; none: the answer is only kept
+          - call: mail_update
+            inputs: { messageId: "{{ trigger.data.id }}", inbox: false }
+      - label: Leave it
+```
+
+- **The answer** starts a run of its own with the choice's steps, so a question may wait longer than a run
+  lives. The steps refer to the asking rule's trigger and earlier steps, and to each other (unnamed ones are
+  `do1`, `do2`, ...). What was known is kept with the question; a value is never read as a reference again.
+- **Checked when asked**, as a rule is. A choice may hold every kind of step but `ask`, and no `once` or
+  `oncePer`. A destructive tool needs `allowDestructive: true`.
+- **What a choice does is shown** to the owner from its stored steps (`choices.actions`), with their inputs.
+- **Only the owner answers:** `answerAutomationDecision` takes an answer from the admin app only
+  (`x-hub-client`), and only one. An agent may therefore propose what it may not do itself. An agent reads and
+  withdraws only what it asked.
+- **What does not work is asked again:** when the answer's run fails, times out or ends `UNCERTAIN`, the
+  question is open again with the `error`, and the owner is notified. A new answer cancels an unfinished run
+  of the one before.
+- **The notification** has a button for each choice when there are at most two, with labels of at most 30
+  characters, and none has `allowDestructive`. A button's link carries a key that only the notification has.
+  It is withdrawn once the question is settled in another way.
+- Every change is announced as `automations.decision.changed` (`id`, `status`, `choice`: the label,
+  `ruleId`). Ended ones are kept 90 days.
 
 ## Schedules and previews
 

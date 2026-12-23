@@ -36,4 +36,11 @@ interface Announcements
      */
     public function finished(Run $run): void;
     public function changed(string $id, int $revision, ?string $ruleId): void;
+
+    /**
+     * A decision was asked, answered, opened again, expired or withdrawn.
+     *
+     * @throws RuntimeException it could not be recorded
+     */
+    public function decision(Decision $decision): void;
 }

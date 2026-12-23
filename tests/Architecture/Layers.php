@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Architecture;
 
+use App\Application\ListDecisions\ReadModel\DecisionPage;
+use App\Application\ListDecisions\ReadModel\ListedDecisions;
 use App\Application\ListRules\ReadModel\ListedRules;
 use App\Application\ListRules\ReadModel\RulePage;
 use App\Application\ListRuns\ReadModel\ListedRuns;
@@ -18,6 +20,7 @@ use InvalidArgumentException;
 use JsonException;
 use PDO;
 use PDOException;
+use PDOStatement;
 use PHPat\Selector\Selector;
 use PHPat\Test\Builder\Rule;
 use PHPat\Test\PHPat;
@@ -94,6 +97,8 @@ final class Layers
                 // the read models they implement, each listed
                 Selector::classname(ListedRules::class),
                 Selector::classname(RulePage::class),
+                Selector::classname(ListedDecisions::class),
+                Selector::classname(DecisionPage::class),
                 Selector::classname(ListedRuns::class),
                 Selector::classname(RunPage::class),
                 // the catalog's tool files, read as GraphQL; the services called over HTTP
@@ -105,6 +110,7 @@ final class Layers
                 // the database, the events it records with a change, the request's correlation id
                 Selector::classname(PDO::class),
                 Selector::classname(PDOException::class),
+                Selector::classname(PDOStatement::class),
                 Selector::inNamespace('Tkotosz\CloudEventsOutbox'),
                 Selector::inNamespace('PersonalHub\Sdk\Correlation'),
                 // the trace a run goes on in, and hands on to the services it calls
