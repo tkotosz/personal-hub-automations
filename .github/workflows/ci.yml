@@ -47,6 +47,14 @@ jobs:
       - name: Validate composer.json
         run: composer validate --strict
 
+      # what Composer downloads, kept between runs: GitHub refuses downloads when there are too many
+      - name: Keep Composer's downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
+
       # the versions composer.lock names: what runs in production
       - name: Install dependencies
         # GitHub refuses a download now and then (HTTP 429), so a failed install is tried again;
