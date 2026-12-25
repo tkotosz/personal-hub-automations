@@ -49,7 +49,11 @@ jobs:
 
       # the versions composer.lock names: what runs in production
       - name: Install dependencies
-        run: composer install --no-interaction --no-progress
+        # GitHub refuses a download now and then (HTTP 429), so a failed install is tried again;
+        # what was already downloaded is kept
+        run: |
+          install() { composer install --no-interaction --no-progress; }
+          install || { sleep 20; install; } || { sleep 60; install; }
 
       # installing from the lock resolves nothing, so Composer's own blocking of vulnerable
       # versions doesn't apply: the lock is audited instead (an abandoned package fails it too)
